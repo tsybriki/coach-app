@@ -213,6 +213,10 @@ def _series(detail: WorkoutDetail, streams: list[dict[str, Any]]) -> None:
         if power is not None:
             detail.series_power.append((t_sec, int(power)))
 
+        lss = record.get("stryd_leg_spring_stiffness")
+        if lss is not None:
+            detail.series_lss.append((t_sec, float(lss)))
+
         distance = record.get("dist_m")
         if distance is not None:
             detail.series_distance.append((t_sec, float(distance)))

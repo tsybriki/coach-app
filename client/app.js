@@ -183,6 +183,10 @@ function screenTitle() {
   if (state.screen === 'feedback') {
     return 'Оценка тренировки';
   }
+  // Отчёт недели — подэкран недели.
+  if (state.screen === 'report') {
+    return 'Отчёт за неделю';
+  }
   const found = SCREENS.find(([id]) => id === state.screen);
   return found ? found[1] : 'Coach';
 }
@@ -232,6 +236,7 @@ function renderScreen() {
     : state.screen === 'fact' ? screenFact()
     : state.screen === 'compose' ? screenCompose()
     : state.screen === 'feedback' ? screenFeedback()
+    : state.screen === 'report' ? screenReport()
     : screenAthlete();
   picker.innerHTML = body;
   /* Экран недели — на всю высоту: саммари сверху, тренировки
@@ -713,14 +718,67 @@ function focusCard(week) {
   // Следующая неделя — только если её есть чем предложить или открыть.
   const nextBtn = nextWeekButton();
 
+  /* Экспорт недели — иконкой в шапке.
+   *
+   * Отчёт копируется в буфер и уходит в LLM для анализа. Действие
+   * нужное, но не ежедневное, поэтому — среди иконок, а не отдельной
+   * полосой под текстом: полоса заняла бы пол-экрана телефона.
+   */
+  const exportBtn = `<button class="card-act" id="export-week"
+      title="Экспорт недели" aria-label="Экспорт недели">📋</button>`;
+
   return `<div class="card goal">
       <div class="goal-head">
         <h3>Фокус недели</h3>
-        <div class="goal-acts">${nextBtn}${replanBtn}${closeBtn}</div>
+        <div class="goal-acts">${exportBtn}${nextBtn}${replanBtn}${closeBtn}</div>
       </div>
       ${focus ? `<p class="lead">${escapeHtml(focus)}</p>` : ''}
       ${progressBlock(week.progress)}
     </div>`;
+}
+
+/* Экспорт недели: отчёт в Markdown → буфер обмена.
+ *
+ * Отчёт собирает сервер: правила отчёта живут в домене, и в клиенте
+ * их быстро стало бы двое — разъедутся. Клиент только забирает текст и
+ * копирует.
+ *
+ * Копирование может не сработать: браузер не даёт доступ к буферу без
+ * разрешения (или без HTTPS). Тогда показываем, что не вышло, и
+ * предлагаем отчёт текстом — иначе человек думает, что отчёт скопирован.
+ */
+async function exportWeek() {
+  if (!state.seasonWeek) return;
+  showMessage('Собираю отчёт…');
+  render();
+
+  let markdown = '';
+  try {
+    const response = await api.getReport(state.seasonWeek);
+    markdown = (response.data && response.data.markdown) || '';
+  } catch (error) {
+    showMessage('Отчёт не собрался', 'error');
+    render();
+    return;
+  }
+
+  if (!markdown) {
+    showMessage('Отчёт пустой', 'error');
+    render();
+    return;
+  }
+
+  try {
+    await navigator.clipboard.writeText(markdown);
+    showMessage('Отчёт скопирован');
+  } catch (error) {
+    /* Буфер недоступен — показываем сам отчёт, чтобы можно было
+     * скопировать руками. */
+    state.reportText = markdown;
+    state.screen = 'report';
+    showMessage('Буфер недоступен — отчёт показан текстом', 'error');
+  }
+  render();
 }
 
 /* Следующая неделя, которую можно планировать.
@@ -1503,14 +1561,19 @@ function metricsRows(metrics, scope) {
   row('Нагрузка', metrics.tss ? `${metrics.tss} TSS` : null,
     'объём × интенсивность, как в TrainingPeaks');
 
-  if (metrics.efficiency !== null && metrics.efficiency !== undefined) {
-    // Эффективность без расшифровки — просто дробь. Показываем темп
-    // по форме рядом: «форма 4:22, факт 5:52» объясняет всё.
-    const eff = Math.round(metrics.efficiency * 100);
-    const note = metrics.form_pace
-      ? `форма ${metrics.form_pace} — фактический темп составляет ${eff}% от неё`
-      : `${eff}% от темпа, который позволяет форма`;
-    row('Эффективность', `${eff}%`, note);
+  if (metrics.avg_watts !== null && metrics.avg_watts !== undefined) {
+    row('Мощность', `${Math.round(metrics.avg_watts)} Вт`,
+      'средняя по тренировке');
+  }
+
+  if (metrics.ef !== null && metrics.ef !== undefined) {
+    row('EF', metrics.ef.toFixed(2),
+      'ватт на уд/мин: сколько снимается с одного удара сердца');
+  }
+
+  if (metrics.avg_lss !== null && metrics.avg_lss !== undefined) {
+    row('Жёсткость ног', `${metrics.avg_lss.toFixed(2)} кН/м`,
+      'жёсткость пружины ноги: как восстанавливается');
   }
 
   row('VO₂max', metrics.vo2max, 'форма по Garmin');
@@ -1679,6 +1742,24 @@ function screenFeedback() {
     <div class="card">
       <button class="action primary" id="fb-save">Сохранить оценку</button>
       <button class="action secondary" id="fb-skip">Пропустить</button>
+    </div>`;
+}
+
+/* Экран отчёта недели.
+ *
+ * Показывается, когда буфер обмена недоступен: браузер не даёт доступ
+ * без разрешения, и без показа текста человек подумал бы, что отчёт
+ * никуда не попал. Текст в `<textarea>` — его можно выделить и
+ * скопировать руками.
+ */
+function screenReport() {
+  const text = state.reportText || '';
+  return `${messageBlock()}
+    <div class="card">
+      <div class="chead">Отчёт за неделю</div>
+      <textarea id="report-text" class="report-text" readonly
+        rows="20">${escapeHtml(text)}</textarea>
+      <button class="action secondary" id="report-close">Закрыть</button>
     </div>`;
 }
 
@@ -3087,6 +3168,20 @@ document.addEventListener('click', async (event) => {
   const detail = closest('[data-detail]');
   if (detail) {
     await loadDetail(detail.dataset.detail);
+    return;
+  }
+
+  /* Экспорт недели — копия отчёта в буфер. */
+  if (closest('#export-week')) {
+    await exportWeek();
+    return;
+  }
+
+  /* Закрыть экран отчёта. */
+  if (closest('#report-close')) {
+    state.reportText = null;
+    state.screen = 'week';
+    showPicker();
     return;
   }
 

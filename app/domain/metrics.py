@@ -68,8 +68,13 @@ class WorkoutMetrics:
     normalized_power_w: int | None = None
     # 11: форма по Garmin
     vo2max: float | None = None
-    # 12: эффективность — VDOT-темп против фактического
-    efficiency: float | None = None
+    # Средняя мощность, Вт — из разбора (датчик Stryd).
+    avg_watts: int | None = None
+    # Жёсткость пружины ног, кН/м — из разбора.
+    avg_lss: float | None = None
+    # EF: мощность на единицу пульса. Мощность делённая на пульс —
+    # сколько ватт снимается с одного удара сердца.
+    ef: float | None = None
     # Темп по форме и отставание от него: «темп по форме 4:11, факт 5:52»
     # понятнее голого отношения 0,68.
     form_pace_sec_per_km: float | None = None
@@ -100,7 +105,9 @@ class WorkoutMetrics:
             "intensity_factor": _round(self.intensity_factor, 2),
             "normalized_power_w": self.normalized_power_w,
             "vo2max": self.vo2max,
-            "efficiency": _round(self.efficiency, 3),
+            "avg_watts": self.avg_watts,
+            "avg_lss": _round(self.avg_lss, 2),
+            "ef": _round(self.ef, 2),
             "form_pace_sec_per_km": _round(self.form_pace_sec_per_km, 1),
             "form_pace": _format_pace(self.form_pace_sec_per_km),
             "pace_gap_sec_per_km": _round(self.pace_gap_sec_per_km, 1),
@@ -126,7 +133,10 @@ class WeekMetrics:
     tss: float = 0.0
     pace_z2_sec_per_km: float | None = None
     vo2max: float | None = None
-    efficiency: float | None = None
+    # Средние по тренировкам: мощность, жёсткость, EF.
+    avg_watts: float | None = None
+    avg_lss: float | None = None
+    ef: float | None = None
     # Темп по форме и отставание от него (секунды на км).
     form_pace_sec_per_km: float | None = None
     pace_gap_sec_per_km: float | None = None
@@ -146,7 +156,9 @@ class WeekMetrics:
             "pace_z2_sec_per_km": _round(self.pace_z2_sec_per_km, 1),
             "pace_z2": _format_pace(self.pace_z2_sec_per_km),
             "vo2max": _round(self.vo2max, 1),
-            "efficiency": _round(self.efficiency, 3),
+            "avg_watts": self.avg_watts,
+            "avg_lss": _round(self.avg_lss, 2),
+            "ef": _round(self.ef, 2),
             "form_pace_sec_per_km": _round(self.form_pace_sec_per_km, 1),
             "form_pace": _format_pace(self.form_pace_sec_per_km),
             "pace_gap_sec_per_km": _round(self.pace_gap_sec_per_km, 1),
@@ -215,14 +227,17 @@ def workout_metrics(
                 ftp_w=ftp_w,
             )
 
-    # 12: эффективность — VDOT-темп против фактического.
-    metrics.efficiency = efficiency(
-        actual_pace_sec_per_km=_pace_of(detail),
-        vdot_pace_sec_per_km=vdot_pace_sec_per_km,
-    )
-    # Темп по форме и отставание от него — читаемое представление
-    # эффективности: «темп по форме 4:11, факт 5:52» понятнее, чем
-    # отношение 0,68 без пояснений.
+    # Мощность, жёсткость и EF — из разбора тренировки.
+    #
+    # Средняя мощность для бега приходит от датчика (Stryd): в сессии
+    # Garmin её нет, и берётся среднее по ряду. Без мощности нет и EF:
+    # мощность на единицу пульса без мощности не считается.
+    metrics.avg_watts = average_power(detail)
+    metrics.avg_lss = average_lss(detail)
+    metrics.ef = power_efficiency(metrics.avg_watts, metrics.avg_hr)
+
+    # Темп по форме и отставание от него: «темп по форме 4:11, факт 5:52»
+    # показывает разрыв с формой словами, а не дробью.
     metrics.form_pace_sec_per_km = vdot_pace_sec_per_km
     actual_pace = _pace_of(detail)
     if actual_pace and vdot_pace_sec_per_km:
@@ -358,17 +373,48 @@ def _normalized_power(detail: WorkoutDetail) -> int | None:
     return int(round(mean_fourth ** 0.25))
 
 
-def efficiency(
-    actual_pace_sec_per_km: float | None,
-    vdot_pace_sec_per_km: float | None,
-) -> float | None:
-    """Эффективность формы: VDOT-темп против фактического.
+def average_power(detail: WorkoutDetail) -> int | None:
+    """Средняя мощность тренировки, Вт — по ряду.
 
-    Больше 1 — фактический темп лучше расчётного по форме.
+    В сессии Garmin для бега мощности нет (`avg_power = null`): её
+    туда кладёт датчик, отдельным потоком в FIT. Поэтому среднее
+    считается по ряду, а не берётся из сессии.
+
+    Нули — не данные: на остановках датчик пишет ноль, и он тянул бы
+    среднее вниз. Нулевые значения отбрасываются.
     """
-    if not actual_pace_sec_per_km or not vdot_pace_sec_per_km:
+    values = [float(value) for _, value in detail.series_power if value > 0]
+    if not values:
         return None
-    return vdot_pace_sec_per_km / actual_pace_sec_per_km
+    return int(round(sum(values) / len(values)))
+
+
+def average_lss(detail: WorkoutDetail) -> float | None:
+    """Средняя жёсткость пружины ног, кН/м — по ряду.
+
+    Метрика восстановления: как пружинит нога на дистанции.
+    """
+    values = [float(value) for _, value in detail.series_lss if value > 0]
+    if not values:
+        return None
+    return round(sum(values) / len(values), 2)
+
+
+def power_efficiency(
+    avg_watts: int | None,
+    avg_hr: int | None,
+) -> float | None:
+    """EF: мощность на единицу пульса.
+
+    Сколько ватт снимается с одного удара сердца. Ватты на уд/мин.
+
+    Без мощности или пульса EF не считается: это отношение, и делить
+    на отсутствующее значение — значит выдумать число. Нулевой пульс
+    — тоже не знаменатель (деление на ноль).
+    """
+    if not avg_watts or not avg_hr:
+        return None
+    return avg_watts / avg_hr
 
 
 def cadence_in_work(detail: WorkoutDetail) -> int | None:
@@ -413,8 +459,12 @@ def week_metrics(
     cadence_count = 0
     cadence_work_sum = 0.0
     cadence_work_count = 0
-    efficiency_sum = 0.0
-    efficiency_count = 0
+    watts_sum = 0.0
+    watts_count = 0
+    lss_sum = 0.0
+    lss_count = 0
+    ef_sum = 0.0
+    ef_count = 0
     gap_sum = 0.0
     gap_count = 0
     form_pace_sum = 0.0
@@ -449,9 +499,15 @@ def week_metrics(
         if metrics.cadence_work:
             cadence_work_sum += metrics.cadence_work
             cadence_work_count += 1
-        if metrics.efficiency:
-            efficiency_sum += metrics.efficiency
-            efficiency_count += 1
+        if metrics.avg_watts:
+            watts_sum += metrics.avg_watts
+            watts_count += 1
+        if metrics.avg_lss:
+            lss_sum += metrics.avg_lss
+            lss_count += 1
+        if metrics.ef:
+            ef_sum += metrics.ef
+            ef_count += 1
         if metrics.pace_gap_sec_per_km is not None:
             gap_sum += metrics.pace_gap_sec_per_km
             gap_count += 1
@@ -465,8 +521,12 @@ def week_metrics(
         result.cadence_avg = int(round(cadence_sum / cadence_count))
     if cadence_work_count:
         result.cadence_work = int(round(cadence_work_sum / cadence_work_count))
-    if efficiency_count:
-        result.efficiency = efficiency_sum / efficiency_count
+    if watts_count:
+        result.avg_watts = watts_sum / watts_count
+    if lss_count:
+        result.avg_lss = lss_sum / lss_count
+    if ef_count:
+        result.ef = ef_sum / ef_count
     # Отставание от темпа по форме: насколько фактический темп медленнее
     # того, что позволяет форма. Знак читается: минус — быстрее формы.
     if gap_count:
@@ -533,7 +593,9 @@ __all__ = [
     "WeekMetrics",
     "WorkoutMetrics",
     "cadence_in_work",
-    "efficiency",
+    "average_lss",
+    "average_power",
+    "power_efficiency",
     "estimate_ftp",
     "pace_in_zone",
     "tss_from_power",

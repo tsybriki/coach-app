@@ -73,6 +73,20 @@ export function getActual() {
   });
 }
 
+/* Отчёт по неделе — Markdown. */
+export function getReport(seasonWeek) {
+  const f = fixture();
+  const handler = f.onReport;
+  if (handler) return handler(seasonWeek);
+  return Promise.resolve({
+    version: f.version ?? 42,
+    data: f.report || {
+      season_week: seasonWeek,
+      markdown: `# Отчёт за неделю: Неделя ${seasonWeek}\n\n## Тренировки недели\n`,
+    },
+  });
+}
+
 export function getDetail(actualId) {
   const f = fixture();
   const detail = (f.details || {})[actualId] || null;

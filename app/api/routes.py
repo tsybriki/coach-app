@@ -33,10 +33,17 @@ from app.domain.entities import (
     Workout,
     WorkoutDetail,
 )
-from app.domain.enums import CommandType, PlanStatus, WeekStatus
+from app.domain.enums import CommandType, PlanStatus, Sport, WeekStatus
 from app.domain.feedback import feedback_for_workout, workout_kind_of
 from app.domain.methodology import pace_zone_rows
 from app.domain.metrics import estimate_ftp
+from app.domain.report import (
+    ReportInput,
+    build_report,
+    build_rows,
+    day_label,
+    letter_for,
+)
 from app.ports.storage import (
     DuplicateExternalIdError,
     ExternalSourceError,
@@ -187,6 +194,138 @@ def _metrics_dict(
     """Метрики недели — из разборов тренировок."""
     metrics = container.metrics.week(week, sessions)
     return metrics.as_dict()
+
+
+@router.get("/report/{season_week}")
+def report(season_week: int,
+           container: AppContainer = Depends(get_container)) -> JSONResponse:
+    """Отчёт по неделе — Markdown, для анализа и правки плана.
+
+    Текст собирается на сервере из недели, факта, разборов и
+    макро-плана. Клиент только копирует его в буфер: правила отчёта
+    живут в домене, и в двух местах сразу разъедутся.
+
+    Отчёт — чтение: он ничего не меняет и ничего не сохраняет.
+    """
+    found = container.season_repo.week(season_week)
+    if found is None:
+        return fail(container, "not_found", f"неделя W{season_week} не найдена",
+                    status=404)
+
+    sessions = container.fact_repo.list_for_week(season_week)
+    loaded = container.season_repo.load()
+    athlete = container.athlete_repo.get()
+
+    # Метрики по каждой тренировке — из разборов FIT.
+    metrics_by_actual: dict[str, dict[str, Any]] = {}
+    for session in sessions:
+        metrics_by_actual[session.id] = container.metrics.workout(
+            session.id).as_dict()
+
+    rows = build_rows(found.workouts, sessions, metrics_by_actual)
+
+    # Фаза недели — из макро-плана.
+    plan = next((p for p in loaded.plans if p.status is PlanStatus.ACTIVE), None)
+    macro_by_week = {
+        entry.season_week: entry for entry in (plan.macro_weeks if plan else [])
+    }
+    macro = macro_by_week.get(season_week)
+
+    # Неделя TSS — агрегат по тренировкам (не из закрытого саммари:
+    # текущая неделя ещё не закрыта, а её нагрузка уже посчитана).
+    week_metrics = container.metrics.week(found, sessions)
+
+    # Объём бега по факту — только бег: километраж плана беговой, и
+    # сравнивать его с километражом всех видов спорта нельзя.
+    run_sessions = [s for s in sessions if s.sport is Sport.RUN]
+    fact_run_km = sum(s.distance_m for s in run_sessions) / 1000.0
+    fact_run_min = float(sum(s.duration_min for s in run_sessions))
+
+    # Следующая неделя — предложенная. Если её нет — так и пишем.
+    next_number = season_week + 1
+    next_week = container.season_repo.week(next_number)
+    next_items: list[dict[str, Any]] = []
+    if next_week is not None:
+        next_items = _next_week_items(next_week)
+
+    next_macro = macro_by_week.get(next_number)
+    data = ReportInput(
+        season_week=season_week,
+        week_start=found.start,
+        week_end=found.end,
+        phase_id=macro.phase_id if macro else None,
+        phase_number=_phase_number(plan, macro.phase_id if macro else None),
+        vdot=athlete.vdot,
+        plan_run_km=macro.run_km if macro else None,
+        next_week=next_items,
+        next_week_number=next_number if next_week is not None else None,
+        next_phase_id=next_macro.phase_id if next_macro else None,
+        next_phase_number=_phase_number(plan, next_macro.phase_id if next_macro else None),
+        next_week_exists=next_week is not None,
+    )
+
+    text = build_report(
+        rows, data,
+        week_tss=week_metrics.tss or None,
+        fact_run_km=fact_run_km or None,
+        fact_run_min=fact_run_min or None,
+    )
+    return ok(container, {"season_week": season_week, "markdown": text})
+
+
+def _phase_number(plan: Any, phase_id: str | None) -> int | None:
+    """Номер фазы — по порядку фаз в плане."""
+    if plan is None or not phase_id:
+        return None
+    for index, phase in enumerate(plan.phases, start=1):
+        if phase.id == phase_id:
+            return index
+    return None
+
+
+def _next_week_items(week: Week) -> list[dict[str, Any]]:
+    """Тренировки предложенной недели — строки плана.
+
+    Только бег: в анализе плана бега участвует бег, и строки о велосипеде
+    и плавании в плане недели только шумят.
+    """
+    items: list[dict[str, Any]] = []
+    for workout in sorted(
+        week.workouts,
+        key=lambda w: str((w.objective or {}).get("date") or ""),
+    ):
+        if workout.sport is not Sport.RUN:
+            continue
+        objective = workout.objective or {}
+        items.append({
+            "day": day_label(objective.get("day")),
+            "letter": letter_for(workout),
+            "label": _report_label(workout),
+        })
+    return items
+
+
+def _report_label(workout: Workout) -> str:
+    """Задание тренировки для плана — «8 км», «3×1600 м».
+
+    Объём — из шагов тренировки: там же, где он и задан.
+    """
+    distance_km = 0.0
+    reps = 0
+    for step in workout.steps:
+        if step.target_type.value == "distance":
+            distance_km += float(step.target_value)
+        focus_value = step.focus_value or {}
+        if focus_value.get("set_reps"):
+            reps = int(focus_value["set_reps"])
+    if reps:
+        return f"{reps} отрезков"
+    if distance_km >= 1000:
+        return f"{distance_km / 1000:.0f} км"
+    if distance_km > 0:
+        return f"{distance_km:.0f} м"
+    objective = workout.objective or {}
+    return str(objective.get("name") or workout.kind or "")
 
 
 @router.get("/actual/{season_week}")

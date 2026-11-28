@@ -16,6 +16,7 @@ parse_all_details.py — разобрать FIT-файлы всех сессий
     python tools/parse_all_details.py             # копия боевого хранилища
     python tools/parse_all_details.py --live      # боевое хранилище
     python tools/parse_all_details.py --week 4    # только неделя
+    python tools/parse_all_details.py --live --force  # переразобрать заново
 """
 from __future__ import annotations
 
@@ -45,6 +46,9 @@ def main() -> int:
                     help="работать с боевым хранилищем (по умолчанию — копия)")
     ap.add_argument("--week", type=int, default=0,
                     help="только неделя сезона")
+    ap.add_argument("--force", action="store_true",
+                    help="переразобрать заново (разбор изменился: новых "
+                         "рядов в старых разборах нет)")
     args = ap.parse_args()
 
     source = Path.home() / ".local" / "share" / "coach-app"
@@ -75,7 +79,7 @@ def main() -> int:
     existing = 0
 
     for session in sessions:
-        if details.detail(session.id) is not None:
+        if details.detail(session.id) is not None and not args.force:
             existing += 1
             continue
         if not session.external_id:

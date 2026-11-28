@@ -1,7 +1,7 @@
 """Тесты метрик формы.
 
 Метрики: объём в зонах пульса, темп в зоне, нагрузка (TSS), форма,
-эффективность, каденция. Плюс недельный агрегат.
+мощность, жёсткость ног, EF, каденция. Плюс недельный агрегат.
 
 Имена тестов — по смыслу, не по номерам инвариантов: метрики новые,
 инвариантов на них нет.
@@ -15,10 +15,12 @@ import pytest
 from app.domain.entities import ActualSession, Split, WorkoutDetail
 from app.domain.enums import FactSource, Sport
 from app.domain.metrics import (
+    average_lss,
+    average_power,
     cadence_in_work,
-    efficiency,
     estimate_ftp,
     pace_in_zone,
+    power_efficiency,
     tss_from_power,
     week_metrics,
     workout_metrics,
@@ -225,32 +227,94 @@ def test_vo2max_comes_from_fact():
     assert metrics.vo2max == 51.0
 
 
-def test_efficiency_compares_actual_pace_to_form_pace():
-    """Метрика 12: эффективность формы.
+def test_ef_is_power_over_heart_rate():
+    """EF: ватт на уд/мин.
 
-    Темп по форме 240 с/км, фактический 260 с/км → 0,923:
-    фактический темп хуже расчётного.
+    Все величины отчёта считаются в разборе тренировки. Раньше в домене
+    была «эффективность формы» (темп по форме ÷ фактический темп) —
+    другая величина, и она удалена: две «эффективности» в одном отчёте
+    разъезжались бы.
     """
-    detail = make_detail(duration_s=2600.0, distance_m=10000.0)
+    detail = make_detail(avg_hr=136, series_power=[(0, 300), (15, 320)])
+
+    metrics = workout_metrics(detail=detail, session=make_session())
+
+    assert metrics.avg_watts == 310
+    assert metrics.ef == pytest.approx(310 / 136, abs=0.01)
+
+
+def test_ef_is_none_without_power():
+    """Без мощности EF не считается: это отношение."""
+    detail = make_detail(avg_hr=136, series_power=[])
+
+    metrics = workout_metrics(detail=detail, session=make_session())
+
+    assert metrics.ef is None
+    assert metrics.avg_watts is None
+
+
+def test_ef_is_none_without_heart_rate():
+    """Без пульса EF не считается: делить на пустое — значит выдумать.
+
+    Пульс берётся из разбора, а если там его нет — из факта Garmin.
+    Если нет и там, EF не считается.
+    """
+    detail = make_detail(avg_hr=None, series_power=[(0, 310)])
 
     metrics = workout_metrics(
-        detail=detail, session=make_session(), vdot_pace_sec_per_km=240.0)
+        detail=detail, session=make_session(hr_avg=None))
 
-    assert metrics.efficiency == pytest.approx(240.0 / 260.0, abs=0.001)
+    assert metrics.ef is None
 
 
-def test_efficiency_is_none_without_form_pace():
-    """Без темпа по форме эффективности нет."""
+def test_ef_uses_heart_rate_from_fact():
+    """Пульс из факта Garmin — тоже пульс.
+
+    Разбор может не отдать средний пульс, а факт его знает: пульс нужен
+    для EF, и выбрасывать его из-за разбора незачем.
+    """
+    detail = make_detail(avg_hr=None, series_power=[(0, 310)])
+
     metrics = workout_metrics(
-        detail=make_detail(), session=make_session(), vdot_pace_sec_per_km=None)
+        detail=detail, session=make_session(hr_avg=140))
 
-    assert metrics.efficiency is None
+    assert metrics.ef == pytest.approx(310 / 140, abs=0.01)
 
 
-def test_efficiency_helper_directly():
-    """Проверка самого правила: больше 1 — фактический темп лучше."""
-    assert efficiency(240.0, 260.0) == pytest.approx(260.0 / 240.0)
-    assert efficiency(None, 260.0) is None
+def test_power_efficiency_helper_directly():
+    """Проверка самого правила."""
+    assert power_efficiency(310, 136) == pytest.approx(310 / 136)
+    assert power_efficiency(None, 136) is None
+    assert power_efficiency(310, None) is None
+    assert power_efficiency(0, 136) is None
+
+
+def test_average_power_ignores_zeros():
+    """Нули — не данные: на остановках датчик пишет ноль.
+
+    Среднее по нулям было бы ниже настоящего: остановка не значит,
+    что человек не работал.
+    """
+    detail = make_detail(series_power=[(0, 0), (15, 300), (30, 320)])
+
+    assert average_power(detail) == 310
+
+
+def test_average_power_is_none_without_series():
+    """Без ряда мощности средней нет."""
+    assert average_power(make_detail(series_power=[])) is None
+
+
+def test_average_lss_from_series():
+    """Жёсткость ног — средняя по ряду датчика."""
+    detail = make_detail(series_lss=[(0, 11.0), (15, 12.0)])
+
+    assert average_lss(detail) == 11.5
+
+
+def test_average_lss_is_none_without_series():
+    """Без ряда жёсткости средней нет."""
+    assert average_lss(make_detail(series_lss=[])) is None
 
 
 # ------------------------------------------------------------------ каденция
@@ -387,23 +451,24 @@ def test_week_pace_in_z2_is_weighted_by_distance():
     assert week.pace_z2_sec_per_km == pytest.approx((3000.0 + 240.0) / 11.0)
 
 
-def test_week_metrics_average_efficiency():
-    """Эффективность недели — средняя по тренировкам."""
-    first = workout_metrics(detail=make_detail(duration_s=2600.0,
-                                              distance_m=10000.0),
-                           session=make_session(id="a1"),
-                           vdot_pace_sec_per_km=240.0)
-    second = workout_metrics(detail=make_detail(duration_s=2600.0,
-                                               distance_m=10000.0),
-                            session=make_session(id="a2"),
-                            vdot_pace_sec_per_km=260.0)
+def test_week_metrics_average_power_and_ef():
+    """Мощность, жёсткость и EF недели — средние по тренировкам."""
+    first = workout_metrics(
+        detail=make_detail(avg_hr=136,
+                           series_power=[(0, 310)],
+                           series_lss=[(0, 11.4)]),
+        session=make_session(id="a1"))
+    second = workout_metrics(
+        detail=make_detail(avg_hr=140,
+                           series_power=[(0, 330)],
+                           series_lss=[(0, 11.6)]),
+        session=make_session(id="a2"))
 
     week = week_metrics("W1", [first, second])
 
-    assert first.efficiency == pytest.approx(240.0 / 260.0)
-    assert second.efficiency == pytest.approx(260.0 / 260.0)
-    assert week.efficiency == pytest.approx(
-        (240.0 / 260.0 + 1.0) / 2)
+    assert week.avg_watts == pytest.approx(320.0)
+    assert week.avg_lss == pytest.approx(11.5)
+    assert week.ef == pytest.approx((310 / 136 + 330 / 140) / 2)
 
 
 def test_week_metrics_expose_form_pace_and_gap():
@@ -447,8 +512,9 @@ def test_week_metrics_dict_has_all_fields():
     data = week.as_dict()
 
     for key in ("z2_min", "z3_min", "z4_min", "hi_min", "tss",
-                "pace_z2_sec_per_km", "pace_z2", "vo2max", "efficiency",
-                "cadence_avg", "cadence_work", "workouts_counted"):
+                "pace_z2_sec_per_km", "pace_z2", "vo2max", "avg_watts",
+                "avg_lss", "ef", "cadence_avg", "cadence_work",
+                "workouts_counted"):
         assert key in data, f"нет метрики {key}"
 
 
@@ -460,8 +526,8 @@ def test_workout_metrics_dict_has_all_fields():
 
     for key in ("actual_id", "date", "z2_min", "z3_min", "z4_min", "hi_min",
                 "pace_z2_sec_per_km", "pace_z2", "tss", "intensity_factor",
-                "normalized_power_w", "vo2max", "efficiency",
-                "cadence_avg", "cadence_work", "zones"):
+                "normalized_power_w", "vo2max", "avg_watts",
+                "avg_lss", "ef", "cadence_avg", "cadence_work", "zones"):
         assert key in data, f"нет метрики {key}"
 
 

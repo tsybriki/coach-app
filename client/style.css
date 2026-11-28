@@ -1329,6 +1329,30 @@ textarea::placeholder {
   border-color: var(--accent);
 }
 
+/* Экран отчёта недели.
+ *
+ * Текст отчёта — в поле, а не абзацем: его нужно выделить и
+ * скопировать руками (когда буфер обмена недоступен). Поле
+ * моноширинным: отчёт читают по строкам, и таблица в нём должна
+ * читаться.
+ */
+.report-text {
+  width: 100%;
+  min-height: 320px;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  resize: vertical;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
+
 /* Форма оценки тренировки.
  *
  * Поля идут группами: подпись сверху, чипсы под ней. Всё выбирается

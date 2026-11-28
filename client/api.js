@@ -59,6 +59,11 @@ export async function getActual(seasonWeek) {
   return request(`/api/v1/actual/${seasonWeek}`);
 }
 
+/* Отчёт по неделе — Markdown, для копирования в буфер. */
+export async function getReport(seasonWeek) {
+  return request(`/api/v1/report/${seasonWeek}`);
+}
+
 /* Метрики формы одной тренировки — из разбора FIT. */
 export function getMetrics(actualId) {
   return request(`/api/v1/metrics/${actualId}`);

@@ -385,6 +385,10 @@ class WorkoutDetail:
     max_power_w: int | None = None
     normalized_power_w: int | None = None
     calories: int | None = None
+    # Средняя мощность и средняя жёсткость **не хранятся**: они
+    # производные от рядов (`series_power`, `series_lss`) и считаются
+    # при чтении разбора. Хранить вторым экземпляром нельзя — источник
+    # правды один.
     # зоны пульса атлета, минуты
     hr_zone_minutes: dict[str, float] = field(default_factory=dict)
     # отрезки
@@ -393,6 +397,8 @@ class WorkoutDetail:
     series_hr: list[tuple[int, int]] = field(default_factory=list)
     series_cadence: list[tuple[int, int]] = field(default_factory=list)
     series_power: list[tuple[int, int]] = field(default_factory=list)
+    # Жёсткость пружины ног по секундам: [секунда, кН/м].
+    series_lss: list[tuple[int, float]] = field(default_factory=list)
     series_distance: list[tuple[int, float]] = field(default_factory=list)
     # откуда данные
     cadence_source: str | None = None
