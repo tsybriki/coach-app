@@ -673,6 +673,22 @@ function isToday(workout) {
   return Boolean(date) && date === today;
 }
 
+/* Кнопка экспорта недели.
+ *
+ * Отчёт копируется в буфер и уходит в LLM для анализа и правки плана.
+ * Действие нужное, но не ежедневное, поэтому — иконкой в шапке, а не
+ * отдельной полосой под текстом: полоса заняла бы пол-экрана телефона.
+ *
+ * Кнопка нужна в двух местах: на экране «Неделя» (все статусы, включая
+ * закрытую — там она в закреплённом саммари, то есть всегда на виду) и
+ * на экране «Факт» (итоги недели; сюда приходят как раз разбирать, что
+ * получилось). Одна функция — одна кнопка в обоих местах.
+ */
+function exportButton() {
+  return `<button class="card-act" id="export-week"
+      title="Экспорт недели" aria-label="Экспорт недели">📋</button>`;
+}
+
 /* Карточка фокуса недели: заголовок, действия справа и прогресс.
  *
  * Иконки в шапке:
@@ -718,19 +734,11 @@ function focusCard(week) {
   // Следующая неделя — только если её есть чем предложить или открыть.
   const nextBtn = nextWeekButton();
 
-  /* Экспорт недели — иконкой в шапке.
-   *
-   * Отчёт копируется в буфер и уходит в LLM для анализа. Действие
-   * нужное, но не ежедневное, поэтому — среди иконок, а не отдельной
-   * полосой под текстом: полоса заняла бы пол-экрана телефона.
-   */
-  const exportBtn = `<button class="card-act" id="export-week"
-      title="Экспорт недели" aria-label="Экспорт недели">📋</button>`;
 
   return `<div class="card goal">
       <div class="goal-head">
         <h3>Фокус недели</h3>
-        <div class="goal-acts">${exportBtn}${nextBtn}${replanBtn}${closeBtn}</div>
+        <div class="goal-acts">${exportButton()}${nextBtn}${replanBtn}${closeBtn}</div>
       </div>
       ${focus ? `<p class="lead">${escapeHtml(focus)}</p>` : ''}
       ${progressBlock(week.progress)}
@@ -1401,7 +1409,7 @@ function nextWeekButton() {
 /* Заголовок экрана с иконкой справа — как в карточке фокуса. */
 function headWithNext(icon) {
   return `<div class="goal-head"><h2>План vs факт</h2>
-    <div class="goal-acts">${icon}</div></div>`;
+    <div class="goal-acts">${exportButton()}${icon}</div></div>`;
 }
 
 function screenFact() {

@@ -15,28 +15,43 @@ import assert from 'node:assert/strict';
 
 import {JSDOM} from 'jsdom';
 
-const WEEK = {
-  id: 'W7',
-  season_week: 7,
-  start: '2026-11-22',
-  end: '2026-11-28',
-  status: 'active',
-  focus: 'Набираем 57 км за 8 тренировок',
-  load_target: {hours: 8.4, sessions: 10, distance_m: 57000},
-  requests: [],
-  assignments: [],
-  unplaced: [],
-  workouts: [{
-    id: 'w-1',
-    request_id: 'r-1',
-    sport: 'run',
-    kind: 'easy',
-    focus: 'Z2',
-    objective: {name: 'Лёгкий бег', day: 'Пн', date: '2026-11-23'},
-    duration_min: 40,
-    status: 'planned',
-    steps: [],
-  }],
+function makeWeek(status = 'active', extra = {}) {
+  return Object.assign({
+    id: 'W7',
+    season_week: 7,
+    start: '2026-11-22',
+    end: '2026-11-28',
+    status,
+    focus: 'Набираем 57 км за 8 тренировок',
+    load_target: {hours: 8.4, sessions: 10, distance_m: 57000},
+    requests: [],
+    assignments: [],
+    unplaced: [],
+    workouts: [{
+      id: 'w-1',
+      request_id: 'r-1',
+      sport: 'run',
+      kind: 'easy',
+      focus: 'Z2',
+      objective: {name: 'Лёгкий бег', day: 'Пн', date: '2026-11-23'},
+      duration_min: 40,
+      status: 'planned',
+      steps: [],
+    }],
+  }, extra);
+}
+
+const WEEK = makeWeek();
+
+/* Саммари закрытой недели — чтобы экран «Факт» показал итоги. */
+const SUMMARY = {
+  week_id: 'W6',
+  totals: {planned_minutes: 460, actual_minutes: 470},
+  verdict: {},
+  deviations: [],
+  missed: [],
+  extra: [],
+  intensity: {},
 };
 
 const SNAPSHOT = {
@@ -99,7 +114,7 @@ async function waitFor(predicate, timeout = 3000) {
  * `clipboard` — подмена буфера: в jsdom его нет, а без него нельзя
  * проверить, что текст доехал.
  */
-async function loadApp({clipboardFails = false, onReport} = {}) {
+async function loadApp({clipboardFails = false, onReport, week} = {}) {
   setupDom();
   const copied = [];
 
@@ -120,7 +135,9 @@ async function loadApp({clipboardFails = false, onReport} = {}) {
     currentWeek: 7,
     today: '2026-11-26',
     snapshot: SNAPSHOT,
-    week: WEEK,
+    /* `week: null` — недели нет (ещё не спланирована). Отличать от
+     * «не задана» нельзя через `||`: null уехал бы в WEEK. */
+    week: week === undefined ? WEEK : week,
     actual: [],
     weeks: [],
     details: {},
@@ -238,4 +255,99 @@ test('экран отчёта закрывается', async () => {
 
   assert.equal(document.querySelector('#report-text'), null,
     'экран отчёта не закрылся');
+});
+
+
+/* ------------------------------------------------------------------ где кнопка */
+
+/* Кнопка экспорта — действие недели, а не «сейчас» или «план».
+ *
+ * Кирилл (26.11.2026): «я хотел бы видеть её в нескольких местах, но
+ * верно самое главное, если я захожу в неделю, которая закрыта, вот я
+ * хочу её видеть наверху и на страничке с фактом».
+ *
+ * Значит: экран «Неделя» (любой статус, включая закрытую) и экран
+ * «Факт». Проверяем все три — иначе кнопка пропадёт ровно там, где
+ * нужнее всего.
+ */
+
+test('кнопка экспорта есть на экране активной недели', async () => {
+  await loadApp();
+  openWeek();
+  assert.ok(document.querySelector('#export-week'),
+    'нет кнопки экспорта на экране недели');
+});
+
+test('кнопка экспорта есть на экране закрытой недели', async () => {
+  await loadApp({week: makeWeek('closed', {summary: SUMMARY})});
+  openWeek();
+  assert.ok(document.querySelector('#export-week'),
+    'нет кнопки экспорта на закрытой неделе');
+});
+
+test('кнопка экспорта на закрытой неделе — в саммари, то есть на виду', async () => {
+  /* Саммари закреплено сверху и не прокручивается: кнопка в нём всегда
+   * на экране. Кнопка в списке тренировок уехала бы вниз. */
+  await loadApp({week: makeWeek('closed', {summary: SUMMARY})});
+  openWeek();
+
+  const button = document.querySelector('#export-week');
+  assert.ok(button, 'нет кнопки экспорта');
+  const summary = document.querySelector('.week-summary');
+  assert.ok(summary && summary.contains(button),
+    'кнопка экспорта не в закреплённом саммари');
+});
+
+test('кнопка экспорта есть на экране факта', async () => {
+  /* Экран «Факт» — итоги недели. Отчёт по неделе здесь нужен не
+   * меньше: сюда приходят после закрытия, когда разбирают, что
+   * получилось. */
+  await loadApp({week: makeWeek('closed', {summary: SUMMARY})});
+  click(document.querySelector('#nav [data-screen="fact"]'));
+
+  assert.ok(document.querySelector('#export-week'),
+    'нет кнопки экспорта на экране факта');
+});
+
+test('кнопка экспорта на экране факта — у заголовка, а не внизу', async () => {
+  /* Кнопка — иконка в шапке блока, как остальные действия недели. */
+  await loadApp({week: makeWeek('closed', {summary: SUMMARY})});
+  click(document.querySelector('#nav [data-screen="fact"]'));
+
+  const button = document.querySelector('#export-week');
+  const head = document.querySelector('#picker .goal-head');
+  assert.ok(head && head.contains(button),
+    'кнопка экспорта не в шапке экрана факта');
+});
+
+test('экспорт с экрана факта тоже копирует отчёт', async () => {
+  const {copied} = await loadApp({week: makeWeek('closed', {summary: SUMMARY})});
+  click(document.querySelector('#nav [data-screen="fact"]'));
+
+  click(document.querySelector('#export-week'));
+  await waitFor(() => copied.length > 0);
+
+  assert.equal(copied.length, 1, 'отчёт не скопирован с экрана факта');
+  assert.ok(copied[0].includes('# Отчёт за неделю'));
+});
+
+
+test('кнопка экспорта есть на экране факта и без саммари', async () => {
+  /* Неделя активна, саммари ещё нет — экран «Факт» показывает «Факт
+   * без саммари». Кнопка экспорта нужна и тут: неделя-то уже идёт. */
+  await loadApp({week: makeWeek('active')});
+  click(document.querySelector('#nav [data-screen="fact"]'));
+
+  assert.ok(document.querySelector('#export-week'),
+    'нет кнопки экспорта на экране факта без саммари');
+});
+
+test('на неделе без плана кнопки экспорта нет', async () => {
+  /* Неделя не спланирована — экспортировать нечего: ни тренировок,
+   * ни факта. Пустая кнопка, которая ничего не даёт, — шум. */
+  await loadApp({week: null});
+  openWeek();
+
+  assert.equal(document.querySelector('#export-week'), null,
+    'на неспланированной неделе кнопка экспорта не нужна');
 });
