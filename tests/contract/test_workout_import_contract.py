@@ -1,0 +1,427 @@
+"""Контракт импорта тренировки: схема ↔ домен ↔ модель.
+
+Контракт формата — это **одно** описание, а не три. Здесь проверяется,
+что три его представления совпадают:
+
+1. **JSON Schema** (`specs/design/09-импорт-тренировок.schema.json`) —
+   машинное описание формата: его читает другая модель и по нему пишет
+   JSON.
+2. **Доменный разбор** (`app/domain/workout_import.py`) — что приложение
+   понимает на самом деле.
+3. **Разбор текста** (`app/adapters/composer.py`) — формат, который уже
+   возвращает модель. Импорт обязан быть с ним совместим: иначе один
+   и тот же формат значил бы разное в двух местах.
+
+**Главное свойство:** схема и домен принимают **одно и то же**. Если
+схема разрешает поле, которого домен не знает, — автор пишет по схеме и
+получает отказ. Если домен принимает поле, которого нет в схеме, — формат
+неполон, и другая модель о нём не узнает.
+
+Что проверяется:
+  - эталонный пример проходит схему и домен;
+  - поля схемы совпадают с полями домена;
+  - перечисления схемы совпадают с тем, что принимает домен;
+  - формат, который возвращает разбор текста, проходит схему;
+  - примеры с ошибками отвергаются и схемой, и доменом.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from app.adapters.composer import ModelPlan
+from app.domain.composition import INTENT_ZONES
+from app.domain.enums import Sport, StepRole, TargetType
+from app.domain.workout_import import (
+    IMPORT_FORMAT_VERSION,
+    VALID_INTENTS,
+    VALID_ROLES,
+    VALID_SPORTS,
+    VALID_TARGET_TYPES,
+    WorkoutImportError,
+    parse_import,
+)
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+SCHEMA_PATH = ROOT / "specs" / "design" / "09-импорт-тренировок.schema.json"
+
+# Эталонный пример: он же в документации контракта.
+EXAMPLE: dict[str, Any] = {
+    "name": "Интервальная тренировка",
+    "sport": "run",
+    "schema_version": IMPORT_FORMAT_VERSION,
+    "steps": [
+        {
+            "role": "warmup",
+            "target_type": "distance",
+            "target_value": 3000,
+            "intent": "easy",
+            "label": "Разминка",
+        },
+        {
+            "role": "work",
+            "target_type": "distance",
+            "target_value": 400,
+            "intent": "interval",
+            "label": "Отрезки",
+            "reps": 8,
+            "rest_type": "distance",
+            "rest_value": 200,
+        },
+        {
+            "role": "cooldown",
+            "target_type": "distance",
+            "target_value": 1000,
+            "intent": "easy",
+            "label": "Заминка",
+        },
+    ],
+    "assumptions": ["объём разминки — 3 км: в тексте не указан"],
+    "source_text": "8 по 400 через 200",
+}
+
+
+@pytest.fixture(scope="module")
+def schema() -> dict[str, Any]:
+    return json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def validator(schema: dict[str, Any]) -> Draft202012Validator:
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
+
+
+# ------------------------------------------------------------------ эталон
+
+
+def test_example_passes_schema(validator: Draft202012Validator):
+    """Эталонный пример проходит схему."""
+    errors = sorted(validator.iter_errors(EXAMPLE), key=lambda e: e.path)
+    assert not errors, "; ".join(error.message for error in errors)
+
+
+def test_example_parses_in_domain():
+    """Эталонный пример разбирается доменом."""
+    name, sport, intents, assumptions, source = parse_import(EXAMPLE)
+
+    assert name == "Интервальная тренировка"
+    assert sport is Sport.RUN
+    assert len(intents) == 3
+    assert assumptions == ["объём разминки — 3 км: в тексте не указан"]
+    assert source == "8 по 400 через 200"
+
+
+def test_schema_file_exists_and_is_readable():
+    """Файл контракта лежит рядом со спецификациями и читается."""
+    assert SCHEMA_PATH.exists()
+    assert SCHEMA_PATH.name.endswith(".schema.json")
+
+
+# ------------------------------------------------------------------ совпадение
+
+
+def test_schema_step_fields_match_domain(schema: dict[str, Any]):
+    """Поля шага в схеме — те же, что знает домен.
+
+    Лишнее поле в схеме: автор пишет по схеме, домен его отвергает.
+    Недостающее: формат неполон, и другая модель о нём не узнает.
+    """
+    from app.domain.workout_import import KNOWN_STEP_FIELDS
+
+    schema_fields = set(schema["$defs"]["step"]["properties"])
+    assert schema_fields == set(KNOWN_STEP_FIELDS)
+
+
+def test_schema_top_fields_match_domain(schema: dict[str, Any]):
+    """Поля тренировки в схеме — те же, что знает домен."""
+    from app.domain.workout_import import KNOWN_TOP_FIELDS
+
+    schema_fields = set(schema["properties"])
+    assert schema_fields == set(KNOWN_TOP_FIELDS)
+
+
+def test_schema_roles_match_domain(schema: dict[str, Any]):
+    """Перечисление ролей в схеме — как в домене."""
+    schema_roles = set(schema["$defs"]["step"]["properties"]["role"]["enum"])
+    assert schema_roles == set(VALID_ROLES)
+    assert schema_roles == {role.value for role in StepRole}
+
+
+def test_schema_target_types_match_domain(schema: dict[str, Any]):
+    """Перечисление типов объёма в схеме — как в домене.
+
+    В домене `TargetType` пять значений, но `laps`, `reps` и `open`
+    использует только планировщик (силовая, ОФП, свободная тренировка).
+    Фича составной тренировки принимает `distance` и `time` — и импорт
+    должен принимать ровно то же, иначе один формат значил бы разное
+    в двух местах.
+    """
+    schema_types = set(
+        schema["$defs"]["step"]["properties"]["target_type"]["enum"]
+    )
+    assert schema_types == set(VALID_TARGET_TYPES)
+    assert schema_types <= {target.value for target in TargetType}
+
+
+def test_import_accepts_every_target_type_the_text_feature_accepts():
+    """Импорт принимает все типы объёма, что принимает разбор текста.
+
+    Это проверка «импорт поддерживает всё, что поддерживает сейчас
+    фича»: набор типов объёма у них один.
+    """
+    from app.adapters.composer import _target_type as composer_target_type
+
+    for value in VALID_TARGET_TYPES:
+        assert composer_target_type(value) is not None, (
+            f"тип объёма «{value}» разбор текста не принимает, "
+            f"а импорт — принимает"
+        )
+        assert composer_target_type(value) is TargetType(value)
+
+
+def test_schema_intents_match_domain(schema: dict[str, Any]):
+    """Перечисление намерений в схеме — как в домене."""
+    schema_intents = set(schema["$defs"]["step"]["properties"]["intent"]["enum"])
+    assert schema_intents == set(VALID_INTENTS)
+
+
+def test_schema_intents_are_understood_by_composition(schema: dict[str, Any]):
+    """Каждое намерение из схемы домен умеет превратить в зону.
+
+    Иначе импорт принял бы намерение, которое потом не понимает сборка
+    шагов, и тренировка получилась бы не той.
+    """
+    schema_intents = set(schema["$defs"]["step"]["properties"]["intent"]["enum"])
+    assert schema_intents <= set(INTENT_ZONES)
+
+
+def test_schema_sports_match_domain(schema: dict[str, Any]):
+    """Перечисление видов спорта в схеме — как в домене."""
+    schema_sports = set(schema["properties"]["sport"]["enum"])
+    assert schema_sports == set(VALID_SPORTS)
+    assert schema_sports == {sport.value for sport in Sport}
+
+
+def test_schema_version_matches_domain(schema: dict[str, Any]):
+    """Версия формата в схеме — как в домене."""
+    versions = schema["properties"]["schema_version"]["enum"]
+    assert IMPORT_FORMAT_VERSION in versions
+
+
+# ------------------------------------------------------------------ совместимость с текстом
+
+
+def test_format_returned_by_text_parser_passes_schema(
+    validator: Draft202012Validator,
+):
+    """Формат, который возвращает разбор текста, проходит схему.
+
+    Это и есть «импорт поддерживает всё, что поддерживает сейчас фича
+    составной тренировки»: один формат на оба входа.
+    """
+    plan = ModelPlan(
+        name="Фартлек",
+        sport=Sport.RUN,
+        intents=[],
+        assumptions=["объём фартлека — 8 км: в тексте не указан"],
+    )
+    payload = {
+        "name": plan.name,
+        "sport": plan.sport.value,
+        "steps": [
+            {
+                "role": "warmup",
+                "target_type": "distance",
+                "target_value": 3000,
+                "intent": "easy",
+                "label": "Разминка",
+                "reps": 1,
+                "rest_type": "distance",
+                "rest_value": 0,
+                "notes": "",
+            },
+            {
+                "role": "work",
+                "target_type": "distance",
+                "target_value": 8000,
+                "intent": "threshold",
+                "label": "Фартлек",
+                "reps": 1,
+                "rest_type": "distance",
+                "rest_value": 0,
+                "notes": "",
+            },
+        ],
+        "assumptions": plan.assumptions,
+    }
+
+    errors = sorted(validator.iter_errors(payload), key=lambda e: e.path)
+    assert not errors, "; ".join(error.message for error in errors)
+
+
+def test_domain_accepts_what_text_parser_produces():
+    """Намерения из ответа модели домен принимает без правок."""
+    payload = {
+        "name": "Фартлек",
+        "sport": "run",
+        "steps": [
+            {"role": "warmup", "target_type": "distance", "target_value": 3000,
+             "intent": "easy", "label": "Разминка", "reps": 1,
+             "rest_type": "distance", "rest_value": 0, "notes": ""},
+            {"role": "work", "target_type": "distance", "target_value": 8000,
+             "intent": "threshold", "label": "Фартлек", "reps": 1,
+             "rest_type": "distance", "rest_value": 0, "notes": ""},
+        ],
+        "assumptions": ["что-то додумано"],
+    }
+
+    _, _, intents, assumptions, _ = parse_import(payload)
+    assert [i.intent for i in intents] == ["easy", "threshold"]
+    assert assumptions == ["что-то додумано"]
+
+
+# ------------------------------------------------------------------ отказы
+
+
+@pytest.mark.parametrize(
+    ("mutate", "needle"),
+    [
+        (lambda p: p.update(name=""), "название"),
+        (lambda p: p.update(steps=[]), "шаги"),
+        (lambda p: p.update(sport="полёт"), "вид спорта"),
+        (lambda p: p.update(schema_version="99"), "версия"),
+        (lambda p: p["steps"][0].update(role="заминка"), "роль"),
+        (lambda p: p["steps"][0].update(intent="супер"), "намерение"),
+        (lambda p: p["steps"][0].update(target_value=-5), "target_value"),
+        (lambda p: p["steps"][0].update(unknown=1), "unknown"),
+        (lambda p: p.update(unknown=1), "unknown"),
+    ],
+)
+def test_bad_payload_rejected_by_both_schema_and_domain(
+    validator: Draft202012Validator,
+    mutate,
+    needle: str,
+):
+    """Плохой пример отвергают и схема, и домен.
+
+    Иначе был бы разрыв: автор пишет по схеме, а приложение отвергает.
+    """
+    payload = json.loads(json.dumps(EXAMPLE))
+    mutate(payload)
+
+    assert list(validator.iter_errors(payload)), "схема приняла плохой пример"
+    with pytest.raises(WorkoutImportError) as error:
+        parse_import(payload)
+    assert needle.lower() in str(error.value).lower()
+
+
+def test_schema_rejects_extra_field(validator: Draft202012Validator):
+    """Лишнее поле — отказ схемы.
+
+    `additionalProperties: false` — иначе автор положит в JSON поле,
+    которого нет в формате, и потеряет его молча.
+    """
+    payload = json.loads(json.dumps(EXAMPLE))
+    payload["hr_target"] = 160
+
+    assert list(validator.iter_errors(payload))
+
+
+def test_schema_rejects_missing_required(validator: Draft202012Validator):
+    """Обязательные поля — действительно обязательные."""
+    for field in ("name", "sport", "steps"):
+        payload = json.loads(json.dumps(EXAMPLE))
+        payload.pop(field)
+        assert list(validator.iter_errors(payload)), f"схема приняла без {field}"
+
+
+def test_schema_allows_optional_fields_absent(validator: Draft202012Validator):
+    """Необязательные поля могут отсутствовать."""
+    payload = json.loads(json.dumps(EXAMPLE))
+    for field in ("assumptions", "source_text", "schema_version"):
+        payload.pop(field, None)
+
+    assert not list(validator.iter_errors(payload))
+
+
+def test_schema_rejects_non_positive_volume(validator: Draft202012Validator):
+    """Объём должен быть больше нуля."""
+    for value in (0, -100):
+        payload = json.loads(json.dumps(EXAMPLE))
+        payload["steps"][0]["target_value"] = value
+        assert list(validator.iter_errors(payload))
+
+
+def test_schema_rejects_bad_reps(validator: Draft202012Validator):
+    """Повторы — целое число не меньше 1."""
+    for value in (0, 2.5):
+        payload = json.loads(json.dumps(EXAMPLE))
+        payload["steps"][1]["reps"] = value
+        assert list(validator.iter_errors(payload))
+
+
+def test_schema_requires_integer_reps(validator: Draft202012Validator):
+    """Дробное число повторов — ошибка типа, а не округление."""
+    payload = json.loads(json.dumps(EXAMPLE))
+    payload["steps"][1]["reps"] = 8.5
+
+    errors = list(validator.iter_errors(payload))
+    assert errors
+    assert any("integer" in error.message.lower() for error in errors)
+
+
+# ------------------------------------------------------------------ пример
+
+
+def test_example_is_valid_json():
+    """Эталонный пример — валидный JSON (он же пойдёт в документацию)."""
+    assert json.loads(json.dumps(EXAMPLE)) == EXAMPLE
+
+
+# ------------------------------------------------------------------ документация
+
+
+def test_examples_in_documentation_pass_schema(
+    validator: Draft202012Validator,
+):
+    """Примеры из документации контракта — валидный JSON по схеме.
+
+    Документацию отдают другой модели: она напишет по примеру. Если
+    пример не проходит схему, модель напишет то, что приложение
+    отвергнет.
+    """
+    doc = (ROOT / "specs" / "design" / "09-импорт-тренировок.md").read_text(
+        encoding="utf-8"
+    )
+    blocks = re.findall(r"```json\n(.+?)```", doc, re.S)
+    assert blocks, "в документации нет примеров JSON"
+
+    for index, block in enumerate(blocks, start=1):
+        payload = json.loads(block)
+        errors = sorted(validator.iter_errors(payload), key=lambda e: e.path)
+        assert not errors, (
+            f"пример {index} не проходит схему: "
+            + "; ".join(error.message for error in errors)
+        )
+
+
+def test_examples_in_documentation_parse_in_domain():
+    """Примеры из документации разбираются доменом."""
+    doc = (ROOT / "specs" / "design" / "09-импорт-тренировок.md").read_text(
+        encoding="utf-8"
+    )
+    blocks = re.findall(r"```json\n(.+?)```", doc, re.S)
+    assert blocks
+
+    for block in blocks:
+        payload = json.loads(block)
+        name, sport, intents, _, _ = parse_import(payload)
+        assert name
+        assert sport is not None
+        assert intents

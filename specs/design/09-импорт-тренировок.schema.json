@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://coach-app.local/schemas/workout-import-v1.json",
+  "title": "Импорт тренировки из JSON",
+  "description": "Формат импорта тренировки в Coach App. Тот же, что возвращает разбор текста: шаги тренировки в намерениях, а зоны, темпы и длительности считает домен по профилю атлета.",
+  "type": "object",
+  "required": ["name", "sport", "steps"],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "Название тренировки по-русски. Короткое и человеческое: «Интервальная тренировка», «Фартлек»."
+    },
+    "sport": {
+      "type": "string",
+      "enum": ["run", "bike", "swim", "hiit", "strength", "ofp", "mobility"],
+      "description": "Вид спорта. Шаги без своего sport наследуют его."
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "description": "Шаги тренировки в порядке выполнения. Сумма объёмов шагов равна всей тренировке.",
+      "items": { "$ref": "#/$defs/step" }
+    },
+    "assumptions": {
+      "type": "array",
+      "maxItems": 50,
+      "description": "Что додумал автор: объёмы, которых не было в исходных данных. Показывается пользователю при импорте.",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "source_text": {
+      "type": "string",
+      "maxLength": 4000,
+      "description": "Исходный текст пожеланий, если импорт шёл из текста. Сохраняется в тренировке."
+    },
+    "schema_version": {
+      "type": "string",
+      "enum": ["1"],
+      "description": "Версия формата. Обязательна: формат будет расширяться, и старый импорт должен отличаться от нового."
+    }
+  },
+  "$defs": {
+    "step": {
+      "type": "object",
+      "required": ["role", "target_type", "target_value"],
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["warmup", "work", "rest", "cooldown", "transition"],
+          "description": "Роль шага. Разминка и заминка по умолчанию лёгкие."
+        },
+        "sport": {
+          "type": "string",
+          "enum": ["run", "bike", "swim", "hiit", "strength", "ofp", "mobility"],
+          "description": "Вид спорта шага. Не указан — наследуется вид тренировки."
+        },
+        "target_type": {
+          "type": "string",
+          "enum": ["distance", "time"],
+          "description": "Тип объёма шага: расстояние или время."
+        },
+        "target_value": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Объём шага. Для distance — МЕТРЫ (8000 = 8 км). Для time — минуты."
+        },
+        "intent": {
+          "type": "string",
+          "enum": [
+            "easy", "long", "marathon", "steady",
+            "threshold", "interval", "repetition"
+          ],
+          "description": "Намерение по интенсивности. Единственное, что определяет зону работы: пульс, темп и зона считаются доменом. По умолчанию — easy (или роль шага)."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Короткое название шага по-русски. У рабочего шага это название всей тренировки."
+        },
+        "reps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "Сколько повторов. «8×400» — reps 8, target_value 400."
+        },
+        "rest_type": {
+          "type": "string",
+          "enum": ["distance", "time"],
+          "description": "Тип объёма отдыха между повторами."
+        },
+        "rest_value": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Объём отдыха между повторами: метры или минуты. Нет отдыха — 0."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Пояснение по-русски, если шаг требует пояснения."
+        }
+      }
+    }
+  }
+}
