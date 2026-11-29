@@ -54,6 +54,7 @@ from app.ports.storage import (
 from app.services.week_lifecycle import (
     _as_done,
     activation_blocker,
+    recompute_load_target,
 )
 
 router = APIRouter(prefix="/api/v1")
@@ -1365,11 +1366,15 @@ def _week_with_composed(
     тренировку, а не всю неделю. Остальное он спланирует сам.
     """
     if week is not None:
-        return week.copy_with(
+        updated = week.copy_with(
             requests=list(week.requests) + [request],
             unplaced=list(week.unplaced) + [request],
             workouts=list(week.workouts) + [workout],
         )
+        updated.validate()
+        # Цель недели пересчитывается: тренировка из разбора стала
+        # частью плана, и счётчики «N из M» должны её учитывать.
+        return recompute_load_target(updated)
 
     season = container.season_repo.load()
     plan = next((p for p in season.plans if p.status is PlanStatus.ACTIVE), None)

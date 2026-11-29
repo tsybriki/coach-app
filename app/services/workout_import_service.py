@@ -21,7 +21,7 @@ from typing import Any
 from app.domain.composition import WorkoutIntent
 from app.domain.entities import Request, Week, Workout
 from app.domain.enums import WeekStatus
-from app.services.week_lifecycle import TransitionError
+from app.services.week_lifecycle import TransitionError, recompute_load_target
 
 
 def import_allowed(week: Week | None) -> bool:
@@ -147,4 +147,6 @@ def week_with_imported(
         workouts=workouts,
     )
     updated.validate()
-    return updated
+    # Цель недели пересчитывается: импортированные тренировки стали
+    # частью плана, и счётчики «N из M» должны их учитывать.
+    return recompute_load_target(updated)

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.domain.derivations import week_load_target
 from app.domain.entities import (
     ActualSession,
     Assignment,
@@ -372,6 +373,30 @@ def close_week_is_forbidden_after_close(week: Week) -> None:
         raise TransitionError("неделя уже закрыта")
 
 
+def recompute_load_target(week: Week) -> Week:
+    """Пересчитать цель недели по её тренировкам.
+
+    **Пока неделя предложена — её цель пересчитывается.** План ещё
+    можно переделать: удалить тренировку, добавить импортом, заменить.
+    Значит, и счётчики «N из M» должны показывать то, что в неделе
+    сейчас, а не то, что было при планировании (ТЗ Кирилла, 29.11.2026).
+
+    **Активная и закрытая недели не пересчитываются.** Активная уже
+    исполняется: менять её цель задним числом нельзя. Закрытая не
+    меняется вообще (I23).
+
+    Пересчитываются часы, число сессий и километраж — те самые три
+    величины, что показывает счётчик. Описание недели (`focus`) не
+    трогается: оно принадлежит неделе, а не её тренировкам.
+    """
+    if week.status is not WeekStatus.PROPOSED:
+        return week
+
+    updated = week.copy_with(load_target=week_load_target(week))
+    updated.validate()
+    return updated
+
+
 def place_unplaced(week: Week, request_id: str, slot_id: str,
                    start: str | None = None,
                    day: int | None = None) -> Week:
@@ -551,7 +576,10 @@ def remove_workout(week: Week, workout_id: str,
         workouts=[w for w in week.workouts if w.id != workout_id],
     )
     updated.validate()
-    return updated
+    # Цель недели — по тому, что в ней осталось: счётчики «N из M»
+    # должны показывать новое состояние, а не то, что было до
+    # удаления (ТЗ Кирилла, 29.11.2026).
+    return recompute_load_target(updated)
 
 
 def check_status_changed_by_command(week: Week, command: Command) -> None:

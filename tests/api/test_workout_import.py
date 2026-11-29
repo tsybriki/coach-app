@@ -438,3 +438,34 @@ def test_import_command_adds_three_workouts(client: TestClient,
     week = _week(client)
     assert len(week["workouts"]) == 3
     assert len(week["unplaced"]) == 3
+
+
+# ------------------------------------------------------------------ счётчики
+
+
+def test_removing_imported_workout_updates_counters(client: TestClient,
+                                                    data_root: Path):
+    """Удаление импортированной тренировки уменьшает счётчики."""
+    version = _seed(data_root)
+    response = _import_cmd(client, version, ONE_WORKOUT)
+    assert response.status_code == 200, response.json()
+    version = response.json()["version"]
+
+    week = _week(client)
+    imported = next(
+        w["id"] for w in week["workouts"]
+        if w["id"].startswith("w-import-")
+    )
+    before = week["load_target"]
+
+    response = client.post("/api/v1/commands", json={
+        "id": "rm-imported", "type": "remove_workout",
+        "args": {"season_week": 7, "workout_id": imported},
+        "reason": "убрать импортированную тренировку",
+        "expected_version": version,
+    })
+    assert response.status_code == 200, response.json()
+
+    after = _week(client)["load_target"]
+    assert after["sessions"] == before["sessions"] - 1
+    assert after["distance_m"] < before["distance_m"]
