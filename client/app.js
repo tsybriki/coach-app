@@ -53,6 +53,10 @@ const state = {
   composeBusy: false,    // идёт разбор: ждём модель
   composeError: null,    // разбор не удался
   composeAvailable: true, // доступен ли разбор (есть ли ключ модели)
+  importResult: null,     // импорт: что получилось из JSON
+  importText: '',         // исходный JSON из поля
+  importBusy: false,      // идёт разбор импорта
+  importError: null,      // импорт не удался
   feedback: null,        // форма оценки: что оцениваем и что уже выбрано
   weeks: [],
   summary: null,
@@ -235,6 +239,7 @@ function renderScreen() {
     : state.screen === 'season' ? screenSeason()
     : state.screen === 'fact' ? screenFact()
     : state.screen === 'compose' ? screenCompose()
+    : state.screen === 'import' ? screenImport()
     : state.screen === 'feedback' ? screenFeedback()
     : state.screen === 'report' ? screenReport()
     : screenAthlete();
@@ -967,6 +972,13 @@ function screenWeekMissing() {
   const composeBtn = state.composeAvailable === false
     ? ''
     : `<button class="action secondary" id="compose-open">Предложить тренировку</button>`;
+  /* Импорт тренировок из JSON — только пока неделя не активна.
+   *
+   * Здесь неделя ещё не спланирована, но импортировать можно: неделя
+   * появится с импортированными тренировками, а остальное пользователь
+   * спланирует сам.
+   */
+  const importBtn = `<button class="action secondary" id="import-open">Импорт тренировок</button>`;
   const plan = macro
     ? `<div class="totals-card">
         <div class="metrics">
@@ -987,7 +999,8 @@ function screenWeekMissing() {
     <button class="action primary" id="plan-week"${disabled}
       data-week-command="propose_week" data-week-pending="Планирую неделю…"
       data-week-done="Неделя спланирована — проверь и активируй">Спланировать неделю</button>
-    ${composeBtn}`;
+    ${composeBtn}
+    ${importBtn}`;
 }
 
 /* Действия недели.
@@ -1036,11 +1049,19 @@ function weekActions(week) {
   const composeBtn = state.composeAvailable === false
     ? ''
     : `<button class="action secondary" id="compose-open">Предложить тренировку</button>`;
+  /* Импорт тренировок из JSON — только пока неделя не активна.
+   *
+   * В активной неделе план исполняется: добавлять в него тренировки —
+   * значит менять то, что уже начали делать. В proposed-неделе план
+   * ещё можно переделать — это и есть время импортировать.
+   */
+  const importBtn = `<button class="action secondary" id="import-open">Импорт тренировок</button>`;
   return `<div class="card"><div class="chead">Неделя ${escapeHtml(label)}</div>
     <p class="lead">${(week.workouts || []).length} тренировок · `
     + `${state.actual.length} сессий в факте</p>
     ${blockedNote}
     ${composeBtn}
+    ${importBtn}
     <div class="action-row">
       <button class="action" id="propose"${disabled} data-week-command="propose_week"
         data-week-pending="Предлагаю неделю заново…"
@@ -1768,6 +1789,57 @@ function screenReport() {
       <textarea id="report-text" class="report-text" readonly
         rows="20">${escapeHtml(text)}</textarea>
       <button class="action secondary" id="report-close">Закрыть</button>
+    </div>`;
+}
+
+/* Экран импорта тренировок из JSON.
+ *
+ * Тот же путь, что у разбора текста: сначала показываем, что получилось,
+ * и только потом добавляем в неделю. Добавление — команда, разбор —
+ * чтение.
+ *
+ * Тренировки после импорта — непривязанные: время и окно выбирает
+ * пользователь.
+ */
+function screenImport() {
+  const busy = state.importBusy;
+  const head = `<div class="card">
+      <div class="chead">Импорт тренировок</div>
+      <p class="lead">Вставь JSON с тренировками — покажу, что получилось,
+      и добавлю в неделю непривязанными.</p>
+    </div>`;
+
+  const input = `<div class="card">
+      <textarea id="import-text" placeholder='{"name": "Лёгкий бег", "sport": "run", "steps": [...]}'>${escapeHtml(state.importText)}</textarea>
+      ${state.importError ? `<div class="msg error" id="import-error">${escapeHtml(state.importError)}</div>` : ''}
+      <button class="action primary" id="import-run"${busy ? ' disabled' : ''}>${busy ? 'Распознаю…' : 'Распознать'}</button>
+    </div>`;
+
+  if (!state.importResult) return `${head}${input}`;
+
+  const workouts = state.importResult.workouts || [];
+  const cards = workouts.map((workout, index) => {
+    const rows = composeRows(workout.steps || []);
+    const total = `${((workout.distance_m || 0) / 1000).toFixed(1).replace('.', ',')} км · ${formatDuration(workout.duration_min)}`;
+    const assumptions = (workout.assumptions || []).length
+      ? `<ul class="plain">${workout.assumptions.map((a) => `<li>${escapeHtml(a)}</li>`).join('')}</ul>`
+      : '';
+    return `<div class="card">
+        <div class="chead">${escapeHtml(workout.name || 'Тренировка')}</div>
+        <div class="metrics-list">${rows}</div>
+        <div class="mrow total"><span class="mname">Итого</span>
+          <span class="mval">${escapeHtml(total)}</span></div>
+        ${assumptions}
+      </div>`;
+  }).join('');
+
+  return `${head}
+    ${cards}
+    <div class="card">
+      <p class="lead">Тренировки станут непривязанными: время и окно
+      выберешь сам.</p>
+      <button class="action primary" id="import-add">Добавить в неделю</button>
+      <button class="action secondary" id="import-reset">Изменить JSON</button>
     </div>`;
 }
 
@@ -3287,6 +3359,99 @@ document.addEventListener('click', async (event) => {
    * уровни вложенности, и копящаяся история выкидывала бы человека из
    * приложения при первом же свайпе.
    */
+  /* Открыть экран импорта тренировок из JSON.
+   *
+   * Как и разбор текста — подэкран недели со своей записью истории:
+   * свайп-назад с него не должен выкидывать из приложения.
+   */
+  if (closest('#import-open')) {
+    state.screen = 'import';
+    state.importResult = null;
+    state.importError = null;
+    state.importText = '';
+    try {
+      history.replaceState({page: 'week'}, '', ' ');
+    } catch (error) { /* история недоступна */ }
+    try {
+      history.pushState({page: 'week', screen: 'import'}, '', ' ');
+    } catch (error) { /* история недоступна */ }
+    cardWrap.classList.add('hidden');
+    detailWrap.classList.add('hidden');
+    picker.classList.remove('hidden');
+    renderScreen();
+    bar.innerHTML = chromeBar();
+    renderNav();
+    if (window.scrollY > 0) window.scrollTo(0, 0);
+    return;
+  }
+
+  /* Распознать JSON с тренировками.
+   *
+   * Разбор — чтение: неделя не трогается. Показываем, что получилось,
+   * и только потом пользователь решает, добавлять ли в неделю.
+   */
+  if (closest('#import-run')) {
+    const field = document.querySelector('#import-text');
+    const text = field ? field.value : '';
+    state.importText = text;
+    state.importError = null;
+    state.importBusy = true;
+    renderScreen();
+    try {
+      const response = await api.importPreview(text, state.seasonWeek);
+      state.importResult = response.data;
+      state.importError = null;
+    } catch (error) {
+      state.importResult = null;
+      state.importError = error.message || 'не удалось распознать JSON';
+    } finally {
+      state.importBusy = false;
+      renderScreen();
+    }
+    return;
+  }
+
+  /* Добавить распознанные тренировки в неделю.
+   *
+   * Команда: неделя меняется. Тренировки становятся непривязанными —
+   * время и окно выбирает пользователь.
+   */
+  if (closest('#import-add')) {
+    if (!state.importResult) return;
+    state.busy = true;
+    render();
+    await queueCommand({
+      id: `import-${Date.now()}`,
+      type: 'bulk_import_workouts',
+      /* Команда несёт исходный JSON: разбор делает сервер, тем же
+       * кодом, что и предпросмотр. */
+      args: {season_week: state.seasonWeek, text: state.importText},
+      reason: 'импорт тренировок из JSON',
+      expected_version: state.version,
+    });
+    await flushOutbox();
+    await load();
+    state.busy = false;
+    /* Возврат на неделю: импорт сделан, и тренировки надо видеть
+     * непривязанными — их ставит пользователь сам. */
+    state.screen = 'week';
+    state.importResult = null;
+    if (state.messageKind === 'error' && state.message) {
+      render();
+      return;
+    }
+    showMessage('Тренировки добавлены — привяжи их к окну');
+    render();
+    return;
+  }
+
+  /* Изменить JSON: вернуться к полю ввода. */
+  if (closest('#import-reset')) {
+    state.importResult = null;
+    renderScreen();
+    return;
+  }
+
   if (closest('#compose-open')) {
     state.screen = 'compose';
     state.compose = null;

@@ -316,6 +316,7 @@ def test_command_types_cover_all_operations():
         "place_unplaced",
         "unplace_request",
         "add_composed_workout",
+        "bulk_import_workouts",
         "remove_workout",
         "link_actual",
         "unlink_actual",

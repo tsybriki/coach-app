@@ -21,11 +21,13 @@ from app.api.dependencies import AppContainer, get_container
 from app.domain.derivations import (
     preserve_fact_links,
     season_load_summary,
+    steps_distance_km,
     week_progress,
     workout_distance_m,
 )
 from app.domain.entities import (
     ActualSession,
+    Athlete,
     Command,
     Request,
     Week,
@@ -93,6 +95,18 @@ class ComposeIn(BaseModel):
     text: str
     # Неделя, для которой разбирают: нужна её нагрузка, чтобы понимать,
     # влезает ли тренировка в неделю.
+    season_week: int | None = None
+
+
+class ImportIn(BaseModel):
+    """Запрос разбора JSON с тренировками.
+
+    `payload` — сама разметка: объект одной тренировки или обёртка
+    `{workouts: [...]}`. `text` — для вставки JSON прямо в поле: строка
+    разбирается как JSON, а если это не JSON — понятный отказ.
+    """
+    payload: dict[str, Any] | None = None
+    text: str | None = None
     season_week: int | None = None
 
 
@@ -481,6 +495,53 @@ def compose(payload: ComposeIn,
     return ok(container, outcome.as_dict())
 
 
+@router.post("/import/preview")
+def import_preview(payload: ImportIn,
+                   container: AppContainer = Depends(get_container)) -> JSONResponse:
+    """Разобрать JSON с тренировками — и показать, что получилось.
+
+    Это чтение, а не изменение: неделя не трогается, ничего не
+    сохраняется. Пользователь смотрит разбор и только потом добавляет
+    тренировки в неделю отдельной командой — так же, как с разбором
+    текста.
+
+    Формат — тот же, что у разбора текста: `{name, sport, steps[],
+    assumptions[]}`. Одна тренировка или массив в обёртке
+    `{workouts: [...]}`.
+    """
+    from app.domain.composition import CompositionError
+    from app.domain.workout_import import WorkoutImportError
+
+    try:
+        raw = _import_payload(payload)
+        parsed = _parse_import_batch(raw)
+    except WorkoutImportError as error:
+        return fail(container, "invalid_request", str(error))
+    except CompositionError as error:
+        return fail(container, "invalid_request", str(error))
+    except ValueError as error:
+        # Не JSON в поле — понятный отказ, а не падение на 500.
+        return fail(container, "invalid_request", str(error))
+
+    athlete = container.athlete_repo.get()
+    paces = container.methodology_repo.training_paces()
+    pace_by_zone = paces.pace_by_zone(athlete.vdot) if athlete.vdot else {}
+
+    workouts: list[dict[str, Any]] = []
+    for item in parsed:
+        try:
+            composition, name, sport, assumptions, source_text = (
+                _compose_imported(item, athlete, pace_by_zone)
+            )
+        except CompositionError as error:
+            return fail(container, "invalid_request", str(error))
+        workouts.append(
+            _imported_workout_dict(composition, name, sport, assumptions)
+        )
+
+    return ok(container, {"workouts": workouts})
+
+
 @router.get("/slots")
 def slots(container: AppContainer = Depends(get_container)) -> JSONResponse:
     """Окна тренировок — расписание, в которое раскладывается неделя.
@@ -772,6 +833,14 @@ def _apply(command: Command, container: AppContainer) -> dict[str, Any]:
         # одной тренировкой: он хотел именно её. Всё остальное он
         # спланирует сам (кнопка «Спланировать неделю» рядом).
         updated = _add_composed_workout(command, None, container)
+    elif command.type is CommandType.BULK_IMPORT_WORKOUTS:
+        # Импорт нескольких тренировок из JSON. Разбор уже сделан
+        # (маршрут `/import/preview`), здесь — только добавление в неделю
+        # и то, чтобы все тренировки стали непривязанными.
+        #
+        # Ветка стоит **до** «неделя не найдена»: недели может ещё не
+        # быть, и импорт её создаёт с тренировками.
+        updated = _bulk_import_workouts(command, week, container)
     elif week is None:
         raise ValueError(f"неделя W{season_week} не найдена")
     elif command.type is CommandType.PROPOSE_WEEK:
@@ -1007,6 +1076,90 @@ def _keep_done_workouts(rebuilt: Week, original: Week,
     return merged
 
 
+def _import_payload(payload: ImportIn) -> Any:
+    """Что именно прислали: разобранный объект или строка с JSON.
+
+    Вставка JSON в поле — это строка. Если это не JSON, отказ должен
+    быть понятным: «это не JSON», а не «KeyError: 'name'».
+    """
+    if payload.payload is not None:
+        return payload.payload
+    body_text = (payload.text or "").strip()
+    if not body_text:
+        raise ValueError("нечего разбирать: вставь JSON с тренировками")
+    try:
+        return json.loads(body_text)
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            f"это не JSON: {error.msg} (позиция {error.pos})"
+        ) from error
+
+
+def _parse_import_batch(raw: Any) -> list[Any]:
+    """Разметка импорта → список тренировок.
+
+    Принимается объект одной тренировки, обёртка `{workouts: [...]}` или
+    массив тренировок. Пустой список — ошибка: импортировать нечего.
+    """
+    from app.domain.workout_import import WorkoutImportError
+
+    if isinstance(raw, list):
+        items = raw
+    elif isinstance(raw, dict) and "workouts" in raw:
+        inner = raw["workouts"]
+        if not isinstance(inner, list):
+            raise WorkoutImportError("поле «workouts» — не список")
+        items = inner
+    else:
+        items = [raw]
+
+    if not items:
+        raise WorkoutImportError("в импорте нет ни одной тренировки")
+    return items
+
+
+def _compose_imported(
+    item: Any,
+    athlete: Athlete,
+    pace_by_zone: dict[str, float],
+) -> tuple[Any, str, Sport, list[str], str]:
+    """Разобранная тренировка → собранные доменом шаги.
+
+    Тот же путь, что у разбора текста: домен подставляет зону атлета,
+    темп по форме и длительность по объёму.
+    """
+    from app.domain.composition import build_steps
+    from app.domain.workout_import import parse_import
+
+    name, sport, intents, assumptions, source_text = parse_import(item)
+    composition = build_steps(
+        intents,
+        athlete=athlete,
+        pace_by_zone=pace_by_zone,
+        assumptions=assumptions,
+    )
+    return composition, name, sport, assumptions, source_text
+
+
+def _imported_workout_dict(
+    composition: Any,
+    name: str,
+    sport: Sport,
+    assumptions: list[str],
+) -> dict[str, Any]:
+    """Собранная тренировка → вид для экрана разбора.
+
+    Тот же вид, что у разбора текста: шаги, объём, длительность и «что
+    я додумал». Сериализация — та же (`Composition.as_dict`), чтобы
+    экраны разбора не разъехались.
+    """
+    view: dict[str, Any] = dict(composition.as_dict())
+    view["name"] = name
+    view["sport"] = sport.value
+    view["assumptions"] = list(assumptions)
+    return view
+
+
 def _add_composed_workout(
     command: Command,
     week: Week | None,
@@ -1132,6 +1285,105 @@ def _add_composed_workout(
     )
     updated.validate()
     return updated
+
+
+def _bulk_import_workouts(
+    command: Command,
+    week: Week | None,
+    container: AppContainer,
+) -> Week:
+    """Импортировать тренировки из JSON — все непривязанными.
+
+    **Только пока неделя не активна.** Активная неделя исполняется:
+    её тренировки привязаны к факту, и добавление новых в план значило бы
+    менять то, что уже начали делать. Закрытая неделя не меняется
+    вообще (I23).
+
+    Проверка статуса — в сервисе (`check_import_allowed`), а не здесь:
+    правило живёт в домене, маршрут только переводит.
+
+    Тренировки становятся **висяками**: время и окно выбирает
+    пользователь, система ничего за него не решает. Привязки к факту
+    не происходит — факт пользователь ставит сам.
+    """
+    from app.services.workout_import_service import (
+        check_import_allowed,
+        week_with_imported,
+        workouts_from_intents,
+    )
+
+    check_import_allowed(week)
+
+    season_week = int(command.args.get("season_week", 0))
+    # Команда несёт **исходный JSON**, а не результат разбора: разбор
+    # делает сервер, тем же кодом, что и предпросмотр. Клиенту не надо
+    # знать доменный вид тренировки — иначе формат расползёлся бы по
+    # двум местам.
+    raw = command.args.get("payload")
+    if raw is None and command.args.get("text") is not None:
+        raw = _import_payload(ImportIn(text=str(command.args["text"])))
+    items = _parse_import_batch(raw)
+
+    athlete = container.athlete_repo.get()
+    paces = container.methodology_repo.training_paces()
+    pace_by_zone = paces.pace_by_zone(athlete.vdot) if athlete.vdot else {}
+
+    pairs: list[tuple[Request, Workout]] = []
+    for item in items:
+        composition, name, sport, assumptions, source_text = _compose_imported(
+            item, athlete, pace_by_zone)
+        steps = [step.step for step in composition.steps]
+        duration = round(sum(step.duration_min for step in steps), 2)
+        distance = steps_distance_km(steps) * 1000.0
+        suffix = uuid4().hex[:8]
+        request, workout = workouts_from_intents(
+            name=name,
+            sport=sport,
+            intents=[],
+            composition_steps=steps,
+            duration_min=duration,
+            distance_m=distance,
+            assumptions=list(composition.assumptions),
+            source_text=source_text,
+            workout_id=f"w-import-{suffix}",
+            request_id=f"r-import-{suffix}",
+        )
+        pairs.append((request, workout))
+
+    if week is None:
+        week = _empty_week_for_import(season_week, container)
+
+    updated = week_with_imported(week, pairs)
+    return updated
+
+
+def _empty_week_for_import(season_week: int,
+                            container: AppContainer) -> Week:
+    """Пустая `proposed`-неделя для импорта.
+
+    Не по макро-плану: пользователь описал конкретные тренировки, а не
+    всю неделю. Остальное он планирует сам.
+    """
+    season = container.season_repo.load()
+    plan = next((p for p in season.plans if p.status is PlanStatus.ACTIVE), None)
+    macro = plan.macro_week(season_week) if plan is not None else None
+    week_start = season.horizon_start + timedelta(days=7 * (season_week - 1))
+    week_end = week_start + timedelta(days=6)
+    focus = (macro.goal_text or macro.focus) if macro else "Импорт тренировок"
+    return Week(
+        id=f"W{season_week}",
+        plan_id=plan.id if plan is not None else "",
+        season_week=season_week,
+        start=week_start,
+        end=week_end,
+        status=WeekStatus.PROPOSED,
+        focus=focus,
+        load_target={"hours": 0.0, "sessions": 0.0, "distance_m": 0.0},
+        requests=[],
+        assignments=[],
+        unplaced=[],
+        workouts=[],
+    )
 
 
 def _week_with_composed(

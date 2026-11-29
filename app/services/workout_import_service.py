@@ -1,0 +1,150 @@
+"""Импорт тренировок из JSON: доменный сервис.
+
+ТЗ (29.11.2026): кнопка Bulk Import, в поле вставляется JSON с
+тренировками, они появляются в плане недели как непривязанные.
+Доступно, только пока неделя не активна.
+
+Правила, которые здесь зафиксированы:
+
+- **неделя `proposed` или её нет** — импорт есть;
+- **неделя `active` или `closed`** — импорта нет: план исполняется, и
+  добавлять в него тренировки — значит менять то, что уже начали делать;
+- тренировки добавляются **непривязанными** (висяками): время и окно
+  выбирает пользователь;
+- тренировки **не привязываются** ни к чему автоматически: ни к факту,
+  ни к окну.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from app.domain.composition import WorkoutIntent
+from app.domain.entities import Request, Week, Workout
+from app.domain.enums import WeekStatus
+from app.services.week_lifecycle import TransitionError
+
+
+def import_allowed(week: Week | None) -> bool:
+    """Можно ли импортировать тренировки в эту неделю.
+
+    Недели ещё нет — можно: пользователь описал тренировки для ещё не
+    спланированной недели, и она появится с ними.
+
+    `proposed` — можно: план ещё можно переделать.
+
+    `active` и `closed` — нельзя. Активная неделя исполняется: её
+    тренировки привязаны к факту. Закрытая неделя не меняется вообще
+    (I23).
+    """
+    if week is None:
+        return True
+    return week.status is WeekStatus.PROPOSED
+
+
+def check_import_allowed(week: Week | None) -> None:
+    """Отказать, если импорт в эту неделю запрещён."""
+    if import_allowed(week):
+        return
+    if week is None:
+        return
+    if week.status is WeekStatus.ACTIVE:
+        raise TransitionError(
+            "в активной неделе импорт недоступен: план уже исполняется"
+        )
+    raise TransitionError(
+        "в закрытой неделе импорт недоступен: закрытая неделя не меняется"
+    )
+
+
+def workouts_from_intents(
+    name: str,
+    sport: Any,
+    intents: list[WorkoutIntent],
+    composition_steps: list[Any],
+    duration_min: float,
+    distance_m: float,
+    assumptions: list[str],
+    source_text: str,
+    workout_id: str,
+    request_id: str,
+) -> tuple[Request, Workout]:
+    """Собрать запрос и тренировку из разобранного импорта.
+
+    Запрос и тренировка — как у тренировки из разбора текста: `kind` =
+    `composed`, имя — название тренировки, а объём и шаги приходят уже
+    посчитанные доменом.
+
+    Идентификаторы задаёт вызывающий: команда может прийти повторно, и
+    тренировка должна быть одна, а не две одинаковые.
+    """
+    objective: dict[str, Any] = {"name": name}
+    if assumptions:
+        objective["assumptions"] = list(assumptions)
+    if source_text:
+        objective["source_text"] = source_text
+
+    request = Request(
+        id=request_id,
+        sport=sport,
+        kind="composed",
+        focus=name,
+        duration_min=int(round(duration_min)),
+    )
+    workout = Workout(
+        id=workout_id,
+        request_id=request_id,
+        sport=sport,
+        kind="composed",
+        focus=name,
+        objective=objective,
+        steps=list(composition_steps),
+        duration_min=duration_min,
+        rationale="Тренировка из импорта.",
+    )
+    return request, workout
+
+
+def week_with_imported(
+    week: Week | None,
+    pairs: list[tuple[Request, Workout]],
+) -> Week:
+    """Неделя с импортированными тренировками — все они висяки.
+
+    Недели ещё нет — создаётся пустая `proposed`-неделя с этими
+    тренировками. Не по макро-плану: пользователь описал конкретные
+    тренировки, а не всю неделю. Остальное он планирует сам.
+
+    Тренировки добавляются в `requests` и `unplaced` — **без размещения**:
+    время и окно выбирает пользователь.
+    """
+    requests = list(week.requests) if week is not None else []
+    unplaced = list(week.unplaced) if week is not None else []
+    workouts = list(week.workouts) if week is not None else []
+
+    # Идентификаторы — разные. Задвоенный id ломает неделю: по нему
+    # не найти ни тренировку, ни запрос, и удаление одной сносит обе
+    # (было в боевой неделе 7: две записи `w-ofp-1`).
+    known = {w.id for w in workouts} | {r.id for r in requests}
+    for request, workout in pairs:
+        if workout.id in known or request.id in known:
+            raise TransitionError(
+                f"тренировка {workout.id} уже есть в неделе"
+            )
+        known.add(workout.id)
+        known.add(request.id)
+        requests.append(request)
+        unplaced.append(request)
+        workouts.append(workout)
+
+    if week is None:
+        raise ValueError(
+            "неделя должна быть создана до добавления импортированных тренировок"
+        )
+
+    updated = week.copy_with(
+        requests=requests,
+        unplaced=unplaced,
+        workouts=workouts,
+    )
+    updated.validate()
+    return updated

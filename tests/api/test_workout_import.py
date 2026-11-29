@@ -1,0 +1,362 @@
+"""Импорт тренировок из JSON через API.
+
+Сценарий Кирилла (29.11.2026): кнопка Bulk Import, в поле вставляется
+JSON с тренировками, они появляются в плане недели как непривязанные.
+Доступно, только пока неделя не активна.
+
+Здесь проверяется целиком, через настоящий HTTP-маршрут:
+- разбор JSON показывает тренировки и **ничего не меняет**;
+- команда добавляет их в неделю непривязанными;
+- в активной неделе импорт отказывает;
+- в закрытой неделе импорт отказывает;
+- неделя без плана принимает импорт и появляется с тренировками;
+- плохой JSON отвергается с понятным текстом, а не падает.
+"""
+from __future__ import annotations
+
+import json
+from datetime import date
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from app.adapters.storage.files import FileStorage
+from app.domain.entities import (
+    Athlete,
+    Goal,
+    MacroWeek,
+    Phase,
+    Plan,
+    Season,
+    Slot,
+    Week,
+)
+from app.domain.enums import PlanStatus, WeekStatus
+
+
+def _seed(root: Path, status: WeekStatus = WeekStatus.PROPOSED,
+          *, with_week: bool = True) -> int:
+    """Сезон с одной макро-неделей и (по желанию) неделей 7."""
+    storage = FileStorage(root)
+    goal = Goal(id="g1", discipline="run_10k", race_date=date(2027, 4, 18),
+                metric_type="time_sec", metric_target=2400.0,
+                target_friendly="40:00", venue="S25 Berlin 10K")
+    plan = Plan(
+        id="g1", status=PlanStatus.ACTIVE, goal=goal,
+        period_start=date(2026, 10, 11), period_end=date(2027, 9, 12),
+        phases=[Phase(id="run_base", objective="Поднимаем базовый объём",
+                      load_range=(4.96, 9.74), volume_range=(27.0, 50.0))],
+        macro_weeks=[
+            MacroWeek(season_week=7, phase_id="run_base",
+                      focus="progression", goal_text="Развиваем базу",
+                      run_km=57.0, total_h=7.71, sessions_target=3,
+                      minutes_by_sport={"run": 462.0},
+                      long_min=81, quality_min=120, easy_min=261,
+                      easy_runs=3, sessions_by_sport={}),
+        ],
+    )
+    storage.save(
+        Season(id="S1", horizon_start=date(2026, 10, 11),
+               horizon_end=date(2027, 9, 12), season_week_count=49,
+               plans=[plan],
+               slots=[Slot(id="win-ВС-1", day=0, start="11:00", end="13:00",
+                           capacity_min=120)]),
+        expected_version=0,
+    )
+
+    # Атлет с формой: без VDOT нет темпов, а без темпов — ни зон, ни
+    # длительности. Импорт считает их по профилю.
+    storage.update_athlete(Athlete(
+        vdot=49.0,
+        hr_zones={"Z1": (100, 118), "Z2": (119, 136), "Z3": (137, 152),
+                  "Z4": (153, 167), "Z5": (168, 178)},
+        hr_max=185, rhr=48, lth=168,
+    ))
+
+    if not with_week:
+        return 1
+
+    week = Week(
+        id="W7", plan_id="g1", season_week=7,
+        start=date(2026, 11, 22), end=date(2026, 11, 28),
+        status=status,
+        load_target={"hours": 7.71, "sessions": 3, "distance_m": 57000.0},
+    )
+    return storage.put_week(week, expected_version=1)
+
+
+ONE_WORKOUT = {
+    "name": "Лёгкий бег",
+    "sport": "run",
+    "steps": [
+        {"role": "work", "target_type": "distance",
+         "target_value": 8000, "intent": "easy"},
+    ],
+}
+
+TWO_WORKOUTS = {
+    "workouts": [
+        ONE_WORKOUT,
+        {
+            "name": "Интервальная тренировка",
+            "sport": "run",
+            "steps": [
+                {"role": "warmup", "target_type": "distance",
+                 "target_value": 3000, "intent": "easy"},
+                {"role": "work", "target_type": "distance",
+                 "target_value": 400, "intent": "interval",
+                 "reps": 8, "rest_type": "distance", "rest_value": 200},
+                {"role": "cooldown", "target_type": "distance",
+                 "target_value": 1000, "intent": "easy"},
+            ],
+            "assumptions": ["объём разминки — 3 км"],
+        },
+    ],
+}
+
+
+def _preview(client: TestClient, payload: dict | str,
+             season_week: int = 7):
+    body = {"text": payload} if isinstance(payload, str) else {"payload": payload}
+    return client.post("/api/v1/import/preview", json={**body,
+                                                       "season_week": season_week})
+
+
+def _import_cmd(client: TestClient, version: int, payload: dict,
+                cid: str = "imp-1"):
+    return client.post("/api/v1/commands", json={
+        "id": cid, "type": "bulk_import_workouts",
+        "args": {"season_week": 7, "payload": payload},
+        "reason": "импорт тренировок",
+        "expected_version": version,
+    })
+
+
+def _import_text_cmd(client: TestClient, version: int, text: str,
+                     cid: str = "imp-txt-1"):
+    """Команда с исходным JSON — так её шлёт клиент."""
+    return client.post("/api/v1/commands", json={
+        "id": cid, "type": "bulk_import_workouts",
+        "args": {"season_week": 7, "text": text},
+        "reason": "импорт тренировок",
+        "expected_version": version,
+    })
+
+
+def _week(client: TestClient, number: int = 7) -> dict:
+    response = client.get(f"/api/v1/week/{number}")
+    assert response.status_code == 200
+    return response.json()["data"]
+
+
+# ------------------------------------------------------------------ разбор
+
+
+def test_preview_parses_one_workout(client: TestClient, data_root: Path):
+    """Одна тренировка в формате разбирается и показывается."""
+    _seed(data_root)
+    response = _preview(client, ONE_WORKOUT)
+    assert response.status_code == 200
+
+    workouts = response.json()["data"]["workouts"]
+    assert len(workouts) == 1
+    assert workouts[0]["name"] == "Лёгкий бег"
+
+
+def test_preview_parses_several_workouts(client: TestClient, data_root: Path):
+    """Массив тренировок разбирается целиком."""
+    _seed(data_root)
+    response = _preview(client, TWO_WORKOUTS)
+    assert response.status_code == 200
+
+    workouts = response.json()["data"]["workouts"]
+    assert [w["name"] for w in workouts] == ["Лёгкий бег",
+                                             "Интервальная тренировка"]
+
+
+def test_preview_computes_distance_and_duration(client: TestClient,
+                                                data_root: Path):
+    """Разбор считает объём и длительность — домен, а не формат."""
+    _seed(data_root)
+    response = _preview(client, ONE_WORKOUT)
+    workouts = response.json()["data"]["workouts"]
+
+    assert workouts[0]["distance_m"] == 8000
+    assert workouts[0]["duration_min"] > 0
+
+
+def test_preview_shows_steps_with_zones(client: TestClient, data_root: Path):
+    """Шаги разобраны в зоны: домен подставил зону атлета."""
+    _seed(data_root)
+    response = _preview(client, TWO_WORKOUTS)
+    workouts = response.json()["data"]["workouts"]
+    steps = workouts[1]["steps"]
+
+    assert steps
+    assert all("focus_value" in step["step"] for step in steps)
+
+
+def test_preview_shows_assumptions(client: TestClient, data_root: Path):
+    """«Что я додумал» доезжает до пользователя."""
+    _seed(data_root)
+    response = _preview(client, TWO_WORKOUTS)
+    workouts = response.json()["data"]["workouts"]
+    assert workouts[1]["assumptions"] == ["объём разминки — 3 км"]
+
+
+def test_preview_does_not_change_week(client: TestClient, data_root: Path):
+    """Разбор — чтение: неделя не трогается, ничего не сохраняется."""
+    _seed(data_root)
+    before = _week(client)
+
+    _preview(client, TWO_WORKOUTS)
+
+    after = _week(client)
+    assert len(after["workouts"]) == len(before["workouts"])
+    assert after["unplaced"] == before["unplaced"]
+
+
+def test_preview_rejects_broken_json(client: TestClient, data_root: Path):
+    """Мусор вместо JSON — понятный отказ, а не падение."""
+    _seed(data_root)
+    response = _preview(client, "не json вовсе")
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_request"
+
+
+def test_preview_rejects_unknown_field(client: TestClient, data_root: Path):
+    """Неизвестное поле — отказ: молча выбросить его нельзя."""
+    _seed(data_root)
+    payload = {**ONE_WORKOUT, "power": 300}
+    response = _preview(client, payload)
+    assert response.status_code == 400
+
+
+def test_preview_rejects_unknown_intent(client: TestClient, data_root: Path):
+    """Неизвестное намерение — отказ, а не замена на лёгкое."""
+    _seed(data_root)
+    payload = {
+        "name": "Что-то",
+        "sport": "run",
+        "steps": [{"role": "work", "target_type": "distance",
+                   "target_value": 1000, "intent": "супермарафон"}],
+    }
+    response = _preview(client, payload)
+    assert response.status_code == 400
+
+
+# ------------------------------------------------------------------ импорт
+
+
+def test_import_adds_workouts_as_unplaced(client: TestClient, data_root: Path):
+    """Импортированные тренировки — непривязанные в неделе."""
+    version = _seed(data_root)
+    response = _import_cmd(client, version, TWO_WORKOUTS)
+    assert response.status_code == 200
+
+    week = _week(client)
+    assert len(week["workouts"]) == 2
+    assert len(week["unplaced"]) == 2
+    assert week["assignments"] == []
+
+
+def test_import_adds_workouts_to_week_without_plan(client: TestClient,
+                                                     data_root: Path):
+    """Недели ещё нет — импорт её создаёт с тренировками."""
+    version = _seed(data_root, with_week=False)
+    response = _import_cmd(client, version, ONE_WORKOUT)
+    assert response.status_code == 200, response.json()
+
+    week = _week(client)
+    assert week["status"] == "proposed"
+    assert len(week["workouts"]) == 1
+    assert len(week["unplaced"]) == 1
+
+
+def test_import_keeps_existing_workouts(client: TestClient, data_root: Path):
+    """Импорт не трогает то, что уже в неделе."""
+    version = _seed(data_root)
+    response = _import_cmd(client, version, ONE_WORKOUT)
+    assert response.status_code == 200
+
+    week = _week(client)
+    assert len(week["workouts"]) == 1
+    assert week["workouts"][0]["objective"]["name"] == "Лёгкий бег"
+
+
+def test_import_survives_reload_from_disk(client: TestClient, data_root: Path):
+    """Импортированные тренировки лежат в хранилище."""
+    version = _seed(data_root)
+    _import_cmd(client, version, ONE_WORKOUT)
+
+    storage = FileStorage(data_root)
+    week = storage.week(7)
+    assert week is not None
+    assert len(week.workouts) == 1
+
+
+def test_import_refused_for_active_week(client: TestClient, data_root: Path):
+    """В активной неделе импорта нет: план уже исполняется."""
+    version = _seed(data_root, WeekStatus.ACTIVE)
+    response = _import_cmd(client, version, ONE_WORKOUT)
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_command"
+    assert "активной неделе" in response.json()["error"]["message"]
+
+
+def test_import_refused_for_closed_week(client: TestClient, data_root: Path):
+    """Закрытая неделя не меняется (I23)."""
+    version = _seed(data_root, WeekStatus.CLOSED)
+    response = _import_cmd(client, version, ONE_WORKOUT)
+
+    assert response.status_code == 400
+    assert "закрытой неделе" in response.json()["error"]["message"]
+
+
+def test_import_refused_leaves_week_untouched(client: TestClient,
+                                              data_root: Path):
+    """Отказ — значит неделя не изменилась."""
+    version = _seed(data_root, WeekStatus.ACTIVE)
+    _import_cmd(client, version, ONE_WORKOUT)
+
+    week = _week(client)
+    assert week["workouts"] == []
+
+
+def test_import_refused_for_bad_payload(client: TestClient, data_root: Path):
+    """Плохой формат — отказ, неделя не меняется."""
+    version = _seed(data_root)
+    payload = {**ONE_WORKOUT, "steps": []}
+    response = _import_cmd(client, version, payload)
+
+    assert response.status_code == 400
+    week = _week(client)
+    assert week["workouts"] == []
+
+
+def test_import_command_accepts_raw_json_text(client: TestClient,
+                                              data_root: Path):
+    """Команда принимает исходный JSON — так её шлёт клиент.
+
+    Разбор делает сервер, тем же кодом, что и предпросмотр: клиент не
+    знает доменного вида тренировки, и формат не расползается по двум
+    местам.
+    """
+    version = _seed(data_root)
+    response = _import_text_cmd(client, version, json.dumps(TWO_WORKOUTS))
+    assert response.status_code == 200, response.json()
+
+    week = _week(client)
+    assert len(week["workouts"]) == 2
+    assert len(week["unplaced"]) == 2
+
+
+def test_import_command_accepts_raw_json_text_with_muscle(
+    client: TestClient, data_root: Path):
+    """Импорт с исходным JSON даёт те же тренировки, что и с объектом."""
+    version = _seed(data_root)
+    _import_text_cmd(client, version, json.dumps(ONE_WORKOUT))
+    week = _week(client)
+    assert len(week["workouts"]) == 1
+    assert week["workouts"][0]["objective"]["name"] == "Лёгкий бег"

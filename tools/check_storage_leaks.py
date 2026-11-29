@@ -45,6 +45,9 @@ NOT_STORAGE = [r"CLIENT_DIR", r"client_path", r"\bclient/", r"\.venv", r"__file_
 JSON_RESPONSE = [
     r"json\.loads\(bytes\(", r"json\.loads\(response", r"json\.dumps\(",
     r"JSONResponse", r"\.json\(\)\b",
+    # Разбор тела запроса — формат API, а не формат хранилища.
+    # `body_text` — то, что прислал пользователь в поле импорта.
+    r"json\.loads\(body_text\)",
 ]
 
 # Мягкие: слова, которые сами по себе не утечка, но в сочетании с путём — да.

@@ -175,6 +175,20 @@ export function composeWorkout(text, seasonWeek) {
   return Promise.resolve({version: f.version ?? 42, data});
 }
 
+/* Разбор JSON с тренировками.
+ *
+ * Ошибка — как на настоящем API: бросается `Error` с текстом из
+ * `error.message`. Иначе клиентский код, ловящий ошибку, не отработал
+ * бы так, как отработает в бою.
+ */
+export function importPreview(text, seasonWeek) {
+  const f = fixture();
+  const handler = f.onImport;
+  if (handler) return handler(text, seasonWeek);
+  const data = f.importResult || {workouts: []};
+  return Promise.resolve({version: f.version ?? 42, data});
+}
+
 export function sendCommand(command) {
   const f = fixture();
   const handler = f.onCommand;

@@ -90,6 +90,18 @@ export function composeWorkout(text, seasonWeek) {
   });
 }
 
+/* Разбор JSON с тренировками — показываем, что получилось.
+ *
+ * Это чтение: неделя не трогается, ничего не сохраняется. Добавление
+ * в неделю — отдельная команда.
+ */
+export function importPreview(text, seasonWeek) {
+  return request('/api/v1/import/preview', {
+    method: 'POST',
+    body: JSON.stringify({text, season_week: seasonWeek ?? null}),
+  });
+}
+
 export async function getSlots() {
   return request('/api/v1/slots');
 }

@@ -99,6 +99,9 @@ class CommandType(StrEnum):
     # Тренировка из текста пожеланий: разбор — это чтение (не команда),
     # а добавление в неделю — уже изменение состояния.
     ADD_COMPOSED_WORKOUT = "add_composed_workout"
+    # Импорт нескольких тренировок из JSON: разбор — чтение (маршрут
+    # `/import/preview`), добавление — команда. Пока неделя не активна.
+    BULK_IMPORT_WORKOUTS = "bulk_import_workouts"
     # Удаление тренировки. Пока неделя не активна.
     REMOVE_WORKOUT = "remove_workout"
     LINK_ACTUAL = "link_actual"
