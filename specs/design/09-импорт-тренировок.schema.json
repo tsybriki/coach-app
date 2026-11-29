@@ -1,48 +1,83 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://coach-app.local/schemas/workout-import-v1.json",
-  "title": "Импорт тренировки из JSON",
-  "description": "Формат импорта тренировки в Coach App. Тот же, что возвращает разбор текста: шаги тренировки в намерениях, а зоны, темпы и длительности считает домен по профилю атлета.",
-  "type": "object",
-  "required": ["name", "sport", "steps"],
-  "additionalProperties": false,
-  "properties": {
-    "name": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 120,
-      "description": "Название тренировки по-русски. Короткое и человеческое: «Интервальная тренировка», «Фартлек»."
+  "title": "Импорт тренировок из JSON",
+  "description": "Формат импорта тренировок в Coach App: одна тренировка или несколько за раз. Тренировка описывается тем же, что и при разборе текста: шаги в намерениях, а зоны, темпы и длительности считает домен по профилю атлета.",
+  "oneOf": [
+    { "$ref": "#/$defs/batch" },
+    { "$ref": "#/$defs/workout" },
+    { "$ref": "#/$defs/workoutList" }
+  ],
+  "$defs": {
+    "batch": {
+      "type": "object",
+      "required": ["workouts"],
+      "additionalProperties": false,
+      "description": "Обёртка импорта. Рекомендуемая форма для нескольких тренировок: в ней можно задать версию формата, не задев формат самой тренировки.",
+      "properties": {
+        "workouts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "description": "Тренировки импорта — в порядке добавления в неделю. Одна или несколько за раз.",
+          "items": { "$ref": "#/$defs/workout" }
+        },
+        "schema_version": {
+          "type": "string",
+          "enum": ["1"],
+          "description": "Версия формата импорта. Обязательна, когда формат будет расширяться: без неё старый файл молча прочитали бы по новым правилам."
+        }
+      }
     },
-    "sport": {
-      "type": "string",
-      "enum": ["run", "bike", "swim", "hiit", "strength", "ofp", "mobility"],
-      "description": "Вид спорта. Шаги без своего sport наследуют его."
+    "workout": {
+      "type": "object",
+      "required": ["name", "sport", "steps"],
+      "additionalProperties": false,
+      "description": "Одна тренировка. Тот же формат, что возвращает разбор текста пожеланий.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Название тренировки по-русски. Короткое и человеческое: «Интервальная тренировка», «Фартлек»."
+        },
+        "sport": {
+          "type": "string",
+          "enum": ["run", "bike", "swim", "hiit", "strength", "ofp", "mobility"],
+          "description": "Вид спорта. Шаги без своего sport наследуют его."
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "description": "Шаги тренировки в порядке выполнения. Сумма объёмов шагов равна всей тренировке.",
+          "items": { "$ref": "#/$defs/step" }
+        },
+        "assumptions": {
+          "type": "array",
+          "maxItems": 50,
+          "description": "Что додумал автор: объёмы, которых не было в исходных данных. Показывается пользователю при импорте.",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "source_text": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Исходный текст пожеланий, если импорт шёл из текста. Сохраняется в тренировке."
+        },
+        "schema_version": {
+          "type": "string",
+          "enum": ["1"],
+          "description": "Версия формата. Обязательна, когда формат будет расширяться, и старый импорт должен отличаться от нового."
+        }
+      }
     },
-    "steps": {
+    "workoutList": {
       "type": "array",
       "minItems": 1,
       "maxItems": 50,
-      "description": "Шаги тренировки в порядке выполнения. Сумма объёмов шагов равна всей тренировке.",
-      "items": { "$ref": "#/$defs/step" }
+      "description": "Массив тренировок — без обёртки.",
+      "items": { "$ref": "#/$defs/workout" }
     },
-    "assumptions": {
-      "type": "array",
-      "maxItems": 50,
-      "description": "Что додумал автор: объёмы, которых не было в исходных данных. Показывается пользователю при импорте.",
-      "items": { "type": "string", "minLength": 1 }
-    },
-    "source_text": {
-      "type": "string",
-      "maxLength": 4000,
-      "description": "Исходный текст пожеланий, если импорт шёл из текста. Сохраняется в тренировке."
-    },
-    "schema_version": {
-      "type": "string",
-      "enum": ["1"],
-      "description": "Версия формата. Обязательна: формат будет расширяться, и старый импорт должен отличаться от нового."
-    }
-  },
-  "$defs": {
     "step": {
       "type": "object",
       "required": ["role", "target_type", "target_value"],

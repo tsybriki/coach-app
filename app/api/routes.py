@@ -27,7 +27,6 @@ from app.domain.derivations import (
 )
 from app.domain.entities import (
     ActualSession,
-    Athlete,
     Command,
     Request,
     Week,
@@ -105,7 +104,9 @@ class ImportIn(BaseModel):
     `{workouts: [...]}`. `text` — для вставки JSON прямо в поле: строка
     разбирается как JSON, а если это не JSON — понятный отказ.
     """
-    payload: dict[str, Any] | None = None
+    # Разметка импорта: объект одной тренировки, обёртка
+    # `{workouts: [...]}` или массив тренировок.
+    payload: dict[str, Any] | list[Any] | None = None
     text: str | None = None
     season_week: int | None = None
 
@@ -509,12 +510,13 @@ def import_preview(payload: ImportIn,
     assumptions[]}`. Одна тренировка или массив в обёртке
     `{workouts: [...]}`.
     """
-    from app.domain.composition import CompositionError
+    from app.domain.composition import CompositionError, build_steps
     from app.domain.workout_import import WorkoutImportError
+    from app.domain.workout_import_batch import parse_import_batch
 
     try:
         raw = _import_payload(payload)
-        parsed = _parse_import_batch(raw)
+        parsed = parse_import_batch(raw)
     except WorkoutImportError as error:
         return fail(container, "invalid_request", str(error))
     except CompositionError as error:
@@ -528,10 +530,13 @@ def import_preview(payload: ImportIn,
     pace_by_zone = paces.pace_by_zone(athlete.vdot) if athlete.vdot else {}
 
     workouts: list[dict[str, Any]] = []
-    for item in parsed:
+    for name, sport, intents, assumptions, _source in parsed:
         try:
-            composition, name, sport, assumptions, source_text = (
-                _compose_imported(item, athlete, pace_by_zone)
+            composition = build_steps(
+                intents,
+                athlete=athlete,
+                pace_by_zone=pace_by_zone,
+                assumptions=assumptions,
             )
         except CompositionError as error:
             return fail(container, "invalid_request", str(error))
@@ -1095,52 +1100,6 @@ def _import_payload(payload: ImportIn) -> Any:
         ) from error
 
 
-def _parse_import_batch(raw: Any) -> list[Any]:
-    """Разметка импорта → список тренировок.
-
-    Принимается объект одной тренировки, обёртка `{workouts: [...]}` или
-    массив тренировок. Пустой список — ошибка: импортировать нечего.
-    """
-    from app.domain.workout_import import WorkoutImportError
-
-    if isinstance(raw, list):
-        items = raw
-    elif isinstance(raw, dict) and "workouts" in raw:
-        inner = raw["workouts"]
-        if not isinstance(inner, list):
-            raise WorkoutImportError("поле «workouts» — не список")
-        items = inner
-    else:
-        items = [raw]
-
-    if not items:
-        raise WorkoutImportError("в импорте нет ни одной тренировки")
-    return items
-
-
-def _compose_imported(
-    item: Any,
-    athlete: Athlete,
-    pace_by_zone: dict[str, float],
-) -> tuple[Any, str, Sport, list[str], str]:
-    """Разобранная тренировка → собранные доменом шаги.
-
-    Тот же путь, что у разбора текста: домен подставляет зону атлета,
-    темп по форме и длительность по объёму.
-    """
-    from app.domain.composition import build_steps
-    from app.domain.workout_import import parse_import
-
-    name, sport, intents, assumptions, source_text = parse_import(item)
-    composition = build_steps(
-        intents,
-        athlete=athlete,
-        pace_by_zone=pace_by_zone,
-        assumptions=assumptions,
-    )
-    return composition, name, sport, assumptions, source_text
-
-
 def _imported_workout_dict(
     composition: Any,
     name: str,
@@ -1306,6 +1265,8 @@ def _bulk_import_workouts(
     пользователь, система ничего за него не решает. Привязки к факту
     не происходит — факт пользователь ставит сам.
     """
+    from app.domain.composition import build_steps
+    from app.domain.workout_import_batch import parse_import_batch
     from app.services.workout_import_service import (
         check_import_allowed,
         week_with_imported,
@@ -1322,16 +1283,20 @@ def _bulk_import_workouts(
     raw = command.args.get("payload")
     if raw is None and command.args.get("text") is not None:
         raw = _import_payload(ImportIn(text=str(command.args["text"])))
-    items = _parse_import_batch(raw)
+    items = parse_import_batch(raw)
 
     athlete = container.athlete_repo.get()
     paces = container.methodology_repo.training_paces()
     pace_by_zone = paces.pace_by_zone(athlete.vdot) if athlete.vdot else {}
 
     pairs: list[tuple[Request, Workout]] = []
-    for item in items:
-        composition, name, sport, assumptions, source_text = _compose_imported(
-            item, athlete, pace_by_zone)
+    for name, sport, intents, assumptions, source_text in items:
+        composition = build_steps(
+            intents,
+            athlete=athlete,
+            pace_by_zone=pace_by_zone,
+            assumptions=assumptions,
+        )
         steps = [step.step for step in composition.steps]
         duration = round(sum(step.duration_min for step in steps), 2)
         distance = steps_distance_km(steps) * 1000.0

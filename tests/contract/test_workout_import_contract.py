@@ -86,6 +86,39 @@ EXAMPLE: dict[str, Any] = {
 }
 
 
+def _multi_workout_blocks(blocks: list[str]) -> list[str]:
+    """JSON-блоки из документации, где тренировок больше одной.
+
+    Отдельный пример с одной тренировкой в обёртке тоже содержит
+    «workouts» — но он не про несколько тренировок.
+    """
+    result = []
+    for block in blocks:
+        try:
+            payload = json.loads(block)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(payload, dict):
+            continue
+        workouts = payload.get("workouts")
+        if isinstance(workouts, list) and len(workouts) >= 2:
+            result.append(block)
+    return result
+
+
+def _all_messages(errors: list[Any]) -> list[str]:
+    """Все сообщения об ошибках — включая вложенные.
+
+    `oneOf` на верхнем уровне даёт обёртку «не подошло ни одной форме»,
+    а настоящая причина — внутри. Искать надо в глубину.
+    """
+    messages: list[str] = []
+    for error in errors:
+        messages.append(error.message)
+        messages.extend(_all_messages(list(error.context)))
+    return messages
+
+
 @pytest.fixture(scope="module")
 def schema() -> dict[str, Any]:
     return json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -142,7 +175,7 @@ def test_schema_top_fields_match_domain(schema: dict[str, Any]):
     """Поля тренировки в схеме — те же, что знает домен."""
     from app.domain.workout_import import KNOWN_TOP_FIELDS
 
-    schema_fields = set(schema["properties"])
+    schema_fields = set(schema["$defs"]["workout"]["properties"])
     assert schema_fields == set(KNOWN_TOP_FIELDS)
 
 
@@ -203,15 +236,33 @@ def test_schema_intents_are_understood_by_composition(schema: dict[str, Any]):
 
 def test_schema_sports_match_domain(schema: dict[str, Any]):
     """Перечисление видов спорта в схеме — как в домене."""
-    schema_sports = set(schema["properties"]["sport"]["enum"])
+    schema_sports = set(schema["$defs"]["workout"]["properties"]["sport"]["enum"])
     assert schema_sports == set(VALID_SPORTS)
     assert schema_sports == {sport.value for sport in Sport}
 
 
 def test_schema_version_matches_domain(schema: dict[str, Any]):
-    """Версия формата в схеме — как в домене."""
-    versions = schema["properties"]["schema_version"]["enum"]
-    assert IMPORT_FORMAT_VERSION in versions
+    """Версия формата в схеме — как в домене.
+
+    Версия живёт в двух местах схемы: в тренировке и в обёртке батча.
+    Обе должны знать ту же версию, что домен: иначе файл, написанный
+    по одной форме, отвергался бы по другой.
+    """
+    workout_versions = schema["$defs"]["workout"]["properties"][
+        "schema_version"]["enum"]
+    batch_versions = schema["$defs"]["batch"]["properties"][
+        "schema_version"]["enum"]
+
+    assert IMPORT_FORMAT_VERSION in workout_versions
+    assert IMPORT_FORMAT_VERSION in batch_versions
+
+
+def test_schema_batch_fields_match_domain(schema: dict[str, Any]):
+    """Поля обёртки в схеме — те же, что знает домен."""
+    from app.domain.workout_import import KNOWN_BATCH_FIELDS
+
+    schema_fields = set(schema["$defs"]["batch"]["properties"])
+    assert schema_fields == set(KNOWN_BATCH_FIELDS)
 
 
 # ------------------------------------------------------------------ совместимость с текстом
@@ -367,13 +418,22 @@ def test_schema_rejects_bad_reps(validator: Draft202012Validator):
 
 
 def test_schema_requires_integer_reps(validator: Draft202012Validator):
-    """Дробное число повторов — ошибка типа, а не округление."""
+    """Дробное число повторов — ошибка типа, а не округление.
+
+    Схема принимает три формы, поэтому верхняя ошибка — `oneOf` («не
+    подошло ни одной форме»). Причина лежит глубже: её надо искать
+    в дереве ошибок, иначе тест проверит только обёртку.
+    """
     payload = json.loads(json.dumps(EXAMPLE))
     payload["steps"][1]["reps"] = 8.5
 
     errors = list(validator.iter_errors(payload))
     assert errors
-    assert any("integer" in error.message.lower() for error in errors)
+
+    messages = _all_messages(errors)
+    assert any("integer" in message.lower() for message in messages), (
+        "причина отказа — не «reps должен быть целым»: " + "; ".join(messages)
+    )
 
 
 # ------------------------------------------------------------------ пример
@@ -412,7 +472,13 @@ def test_examples_in_documentation_pass_schema(
 
 
 def test_examples_in_documentation_parse_in_domain():
-    """Примеры из документации разбираются доменом."""
+    """Примеры из документации разбираются доменом.
+
+    Разбор идёт через батч: он принимает и одну тренировку, и несколько —
+    а в документации есть примеры обеих форм.
+    """
+    from app.domain.workout_import_batch import parse_import_batch
+
     doc = (ROOT / "specs" / "design" / "09-импорт-тренировок.md").read_text(
         encoding="utf-8"
     )
@@ -420,8 +486,128 @@ def test_examples_in_documentation_parse_in_domain():
     assert blocks
 
     for block in blocks:
+        parsed = parse_import_batch(json.loads(block))
+        assert parsed
+        for name, sport, intents, _, _ in parsed:
+            assert name
+            assert sport is not None
+            assert intents
+
+
+# ------------------------------------------------------------------ формы входа
+
+
+def test_schema_accepts_all_three_forms(validator: Draft202012Validator):
+    """Схема принимает три формы: обёртку, одиночную тренировку, массив.
+
+    Формы те же, что принимает домен: иначе схема и домен разошлись бы,
+    и автор, написавший по схеме, получил бы отказ.
+    """
+    forms = [
+        {"workouts": [EXAMPLE]},
+        EXAMPLE,
+        [EXAMPLE],
+    ]
+    for form in forms:
+        errors = list(validator.iter_errors(form))
+        assert not errors, "; ".join(
+            error.message for error in errors
+        )
+
+
+def test_domain_accepts_all_three_forms():
+    """Домен принимает те же три формы."""
+    from app.domain.workout_import_batch import parse_import_batch
+
+    forms = [
+        {"workouts": [EXAMPLE]},
+        EXAMPLE,
+        [EXAMPLE],
+    ]
+    results = [parse_import_batch(form) for form in forms]
+
+    for parsed in results:
+        assert len(parsed) == 1
+        assert parsed[0][0] == EXAMPLE["name"]
+    assert results[0] == results[1] == results[2]
+
+
+def test_schema_and_domain_agree_on_every_form(
+    validator: Draft202012Validator,
+):
+    """Схема и домен принимают одно и то же — на всех формах.
+
+    Если схема отвергает то, что домен принимает (или наоборот),
+    формат расползёлся: другой модели нечем пользоваться.
+    """
+    from app.domain.workout_import_batch import parse_import_batch
+
+    forms = [
+        {"workouts": [EXAMPLE]},
+        EXAMPLE,
+        [EXAMPLE],
+    ]
+    for form in forms:
+        schema_ok = not list(validator.iter_errors(form))
+        try:
+            parse_import_batch(form)
+            domain_ok = True
+        except Exception:
+            domain_ok = False
+        assert schema_ok == domain_ok, (
+            f"схема и домен разошлись на форме {list(form)}: "
+            f"схема={'ок' if schema_ok else 'отказ'}, "
+            f"домен={'ок' if domain_ok else 'отказ'}"
+        )
+
+
+def test_batch_example_from_documentation_passes_schema(
+    validator: Draft202012Validator,
+):
+    """Пример с несколькими тренировками из документации — валиден.
+
+    Документацию отдают другой модели: она напишет по примеру.
+    """
+    doc = (ROOT / "specs" / "design" / "09-импорт-тренировок.md").read_text(
+        encoding="utf-8"
+    )
+    blocks = re.findall(r"```json\n(.+?)```", doc, re.S)
+
+    multi = _multi_workout_blocks(blocks)
+    assert multi, "в документации нет примера с несколькими тренировками"
+
+    for block in multi:
         payload = json.loads(block)
-        name, sport, intents, _, _ = parse_import(payload)
-        assert name
-        assert sport is not None
-        assert intents
+        errors = list(validator.iter_errors(payload))
+        assert not errors, "; ".join(
+            error.message for error in errors
+        )
+
+
+def test_batch_example_from_documentation_parses_in_domain():
+    """Пример с несколькими тренировками разбирается доменом."""
+    from app.domain.workout_import_batch import parse_import_batch
+
+    doc = (ROOT / "specs" / "design" / "09-импорт-тренировок.md").read_text(
+        encoding="utf-8"
+    )
+    blocks = re.findall(r"```json\n(.+?)```", doc, re.S)
+
+    multi = _multi_workout_blocks(blocks)
+    assert multi
+
+    for block in multi:
+        parsed = parse_import_batch(json.loads(block))
+        assert len(parsed) >= 2, "в примере должно быть несколько тренировок"
+
+
+def test_schema_batch_limit_matches_domain(schema: dict[str, Any]):
+    """Предел числа тренировок в схеме — как в домене.
+
+    Схема, разрешающая больше, чем домен примет, вводит в заблуждение:
+    файл по схеме пройдёт проверку, а приложение его отвергнет.
+    """
+    from app.domain.workout_import_batch import MAX_BATCH_SIZE
+
+    schema_max = schema["$defs"]["batch"]["properties"]["workouts"]["maxItems"]
+    assert schema_max == MAX_BATCH_SIZE

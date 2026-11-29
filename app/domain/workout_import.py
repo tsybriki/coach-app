@@ -29,6 +29,7 @@ from app.domain.enums import Sport, StepRole, TargetType
 
 __all__ = [
     "IMPORT_FORMAT_VERSION",
+    "KNOWN_BATCH_FIELDS",
     "VALID_INTENTS",
     "VALID_ROLES",
     "VALID_TARGET_TYPES",
@@ -73,6 +74,13 @@ KNOWN_STEP_FIELDS = (
 KNOWN_TOP_FIELDS = (
     "name", "sport", "steps", "assumptions", "source_text", "schema_version",
 )
+
+# Поля обёртки импорта — уровнем выше отдельной тренировки.
+#
+# Обёртка `{workouts: [...]}` — рекомендуемая форма для нескольких
+# тренировок: в ней можно добавить поля уровня импорта, не задев
+# формат самой тренировки.
+KNOWN_BATCH_FIELDS = ("workouts", "schema_version")
 
 
 class WorkoutImportError(CompositionError):

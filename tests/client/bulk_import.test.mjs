@@ -70,6 +70,39 @@ const IMPORT_JSON = JSON.stringify({
   ],
 });
 
+const IMPORT_BATCH_JSON = JSON.stringify({
+  schema_version: '1',
+  workouts: [
+    {
+      name: 'Лёгкий бег',
+      sport: 'run',
+      steps: [
+        {role: 'work', target_type: 'distance', target_value: 8000,
+         intent: 'easy'},
+      ],
+    },
+    {
+      name: 'Интервалы',
+      sport: 'run',
+      steps: [
+        {role: 'warmup', target_type: 'distance', target_value: 3000,
+         intent: 'easy'},
+        {role: 'work', target_type: 'distance', target_value: 400,
+         intent: 'interval', reps: 8, rest_type: 'distance',
+         rest_value: 200},
+      ],
+    },
+    {
+      name: 'Длинный бег',
+      sport: 'run',
+      steps: [
+        {role: 'work', target_type: 'distance', target_value: 15000,
+         intent: 'long'},
+      ],
+    },
+  ],
+});
+
 const IMPORT_RESULT = {
   workouts: [
     {
@@ -325,4 +358,56 @@ test('после добавления возвращаемся на неделю
     'после импорта должен быть возврат на неделю');
   const text = document.getElementById('picker').textContent.replace(/\s+/g, ' ');
   assert.match(text, /Тренировки добавлены/);
+});
+
+test('вставляется несколько тренировок за раз', async () => {
+  const sent = [];
+  const batchResult = {
+    workouts: [
+      IMPORT_RESULT.workouts[0],
+      {name: 'Интервалы', sport: 'run', duration_min: 43,
+       distance_m: 8800, assumptions: [],
+       steps: [{assumption: '', step: {
+         id: 's2', role: 'work', sport: 'run',
+         target_type: 'distance', target_value: 400,
+         focus: 'hr', focus_value: {intent: 'interval',
+                                   pace_min_per_km: '3:42'},
+         duration_min: 43, label: 'Интервалы', group: '8×400м через 200м',
+         round: 1, notes: '',
+       }}]},
+      {name: 'Длинный бег', sport: 'run', duration_min: 84,
+       distance_m: 15000, assumptions: [],
+       steps: [{assumption: '', step: {
+         id: 's3', role: 'work', sport: 'run',
+         target_type: 'distance', target_value: 15000,
+         focus: 'hr', focus_value: {zone: 'Z2', pace_min_per_km: '5:35',
+                                   intent: 'long'},
+         duration_min: 84, label: 'Длинный бег', group: 'Длинный бег',
+         round: null, notes: '',
+       }}]},
+    ],
+  };
+  await loadApp({
+    importResult: batchResult,
+    onCommand: (command) => {
+      sent.push(command);
+      return Promise.resolve({version: 43, data: {status: 'applied'}});
+    },
+  });
+
+  click(document.querySelector('#import-open'));
+  document.querySelector('#import-text').value = IMPORT_BATCH_JSON;
+  click(document.querySelector('#import-run'));
+  await waitFor(() => document.querySelector('#import-add'));
+
+  const text = document.getElementById('picker').textContent.replace(/\s+/g, ' ');
+  assert.match(text, /Лёгкий бег/, 'нет первой тренировки');
+  assert.match(text, /Интервалы/, 'нет второй тренировки');
+  assert.match(text, /Длинный бег/, 'нет третьей тренировки');
+
+  click(document.querySelector('#import-add'));
+  await waitFor(() => sent.length > 0);
+
+  /* В команду едет исходный JSON целиком — со всеми тренировками. */
+  assert.equal(sent[0].args.text, IMPORT_BATCH_JSON);
 });

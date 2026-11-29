@@ -252,7 +252,7 @@ def test_import_adds_workouts_as_unplaced(client: TestClient, data_root: Path):
     """Импортированные тренировки — непривязанные в неделе."""
     version = _seed(data_root)
     response = _import_cmd(client, version, TWO_WORKOUTS)
-    assert response.status_code == 200
+    assert response.status_code == 200, response.json()
 
     week = _week(client)
     assert len(week["workouts"]) == 2
@@ -360,3 +360,81 @@ def test_import_command_accepts_raw_json_text_with_muscle(
     week = _week(client)
     assert len(week["workouts"]) == 1
     assert week["workouts"][0]["objective"]["name"] == "Лёгкий бег"
+
+
+def test_preview_accepts_plain_array(client: TestClient, data_root: Path):
+    """Массив тренировок — тоже форма входа.
+
+    Без обёртки: `{workouts: [...]}` — рекомендуемая, но массив тоже
+    должен работать, иначе формат зависел бы от того, как автор
+    обернул данные.
+    """
+    _seed(data_root)
+    response = client.post("/api/v1/import/preview", json={
+        "payload": TWO_WORKOUTS["workouts"],
+        "season_week": 7,
+    })
+
+    assert response.status_code == 200, response.json()
+    workouts = response.json()["data"]["workouts"]
+    assert len(workouts) == 2
+
+
+def test_preview_accepts_batch_of_three(client: TestClient, data_root: Path):
+    """Три тренировки за раз разбираются все."""
+    _seed(data_root)
+    payload = {"workouts": [
+        ONE_WORKOUT,
+        TWO_WORKOUTS["workouts"][1],
+        {"name": "Длинный бег", "sport": "run",
+         "steps": [{"role": "work", "target_type": "distance",
+                    "target_value": 15000, "intent": "long"}]},
+    ]}
+    response = client.post("/api/v1/import/preview", json={
+        "payload": payload, "season_week": 7})
+
+    assert response.status_code == 200, response.json()
+    workouts = response.json()["data"]["workouts"]
+    assert [w["name"] for w in workouts] == [
+        "Лёгкий бег", "Интервальная тренировка", "Длинный бег",
+    ]
+
+
+def test_preview_error_names_the_broken_workout(client: TestClient,
+                                               data_root: Path):
+    """Ошибка говорит, в какой тренировке.
+
+    В батче из двадцати тренировок «не понятно намерение» без номера
+    бесполезно.
+    """
+    _seed(data_root)
+    payload = {"workouts": [
+        ONE_WORKOUT,
+        {"name": "Сломанная", "sport": "run",
+         "steps": [{"role": "work", "target_type": "distance",
+                    "target_value": 1000, "intent": "супермарафон"}]},
+    ]}
+    response = client.post("/api/v1/import/preview", json={
+        "payload": payload, "season_week": 7})
+
+    assert response.status_code == 400
+    assert "тренировка 2" in response.json()["error"]["message"]
+
+
+def test_import_command_adds_three_workouts(client: TestClient,
+                                            data_root: Path):
+    """Команда добавляет все тренировки батча."""
+    version = _seed(data_root)
+    payload = {"workouts": [
+        ONE_WORKOUT,
+        TWO_WORKOUTS["workouts"][1],
+        {"name": "Длинный бег", "sport": "run",
+         "steps": [{"role": "work", "target_type": "distance",
+                    "target_value": 15000, "intent": "long"}]},
+    ]}
+    response = _import_cmd(client, version, payload)
+    assert response.status_code == 200, response.json()
+
+    week = _week(client)
+    assert len(week["workouts"]) == 3
+    assert len(week["unplaced"]) == 3
