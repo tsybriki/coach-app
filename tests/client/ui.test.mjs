@@ -172,6 +172,7 @@ function setupDom() {
     <main class="app" id="picker"></main>
     <main class="app hidden" id="cardWrap"><div id="cardHost"></div></main>
     <main class="app hidden" id="detailWrap"><div id="detailHost"></div></main>
+        <div class="menulayer hidden" id="menuLayer"><div class="menu-panel" id="menuHost"></div></div>
     <nav class="bottomnav" id="nav"></nav>
   </body></html>`, {url: 'http://localhost:8080/', pretendToBeVisual: true});
 

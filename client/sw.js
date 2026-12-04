@@ -12,7 +12,7 @@
  * Ответы команд и ошибки не кэшируются никогда.
  */
 
-const CACHE = 'coach-app-shell-v51';
+const CACHE = 'coach-app-shell-v52';
 const SHELL = ['/', '/index.html', '/app.js', '/api.js', '/store.js', '/link.js',
                '/chart.js', '/structure.js', '/feedback.js', '/style.css',
                '/manifest.json',

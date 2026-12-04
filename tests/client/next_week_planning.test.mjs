@@ -72,6 +72,7 @@ function setupDom() {
     + '<div id="appbar"></div><div id="picker"></div>'
     + '<div id="cardWrap" class="hidden"><div id="cardHost"></div></div>'
     + '<div id="detailWrap" class="hidden"><div id="detailHost"></div></div>'
+    + '<div class="menulayer hidden" id="menuLayer"><div class="menu-panel" id="menuHost"></div></div>'
     + '<nav id="nav"></nav></body></html>',
     {url: 'http://localhost/'});
 
@@ -155,21 +156,43 @@ beforeEach(() => {
   globalThis.__fixture = undefined;
 });
 
-/* Иконка «предложить следующую неделю» живёт в шапке карточки фокуса.
+/* Открыть меню действий недели и нажать пункт.
+ *
+ * Действия недели переехали из иконок в меню (ТЗ Кирилла, 29.11.2026):
+ * иконки пользователь не запоминал.
+ */
+async function openMenu() {
+  const button = document.querySelector('#week-menu');
+  assert.ok(button, 'нет кнопки меню действий недели');
+  click(button);
+  await waitFor(() => {
+    const layer = document.getElementById('menuLayer');
+    return layer && !layer.classList.contains('hidden');
+  });
+}
+
+async function clickMenuItem(itemId) {
+  await openMenu();
+  const item = document.querySelector(`[data-menu-item="${itemId}"]`);
+  assert.ok(item, `в меню нет пункта «${itemId}»`);
+  click(item);
+}
+
+
+/* «Предложить следующую неделю» живёт в меню действий недели.
  * Большая карточка с объёмом недели убрана с главного экрана — она
  * засоряла его. */
-test('в шапке фокуса есть иконка следующей недели', async () => {
+test('в меню фокуса есть следующая неделя', async () => {
   await loadApp();
+  await openMenu();
 
-  const btn = document.querySelector('#plan-next-week');
-  assert.ok(btn, 'нет иконки «предложить следующую неделю»');
-  assert.ok(btn.closest('.goal-head'),
-    'иконка должна стоять в шапке карточки фокуса');
-  assert.match(btn.getAttribute('aria-label'), /следующ/i);
-  /* ➡️, а не 📅: 📅 у раздела «Неделя» в нижней навигации, и одна
-   * та же иконка у разных действий читается как одно действие.
-   * 📆 от 📅 на телефоне не отличить. */
-  assert.match(btn.textContent, /➡️/);
+  const item = document.querySelector('[data-menu-item="plan-next-week"]');
+  assert.ok(item, 'в меню нет «предложить следующую неделю»');
+  /* Подпись вместо иконки: по иконке человек не понимал, что это
+   * (ТЗ Кирилла, 29.11.2026). */
+  assert.match(item.textContent, /следующ/i);
+  assert.ok(item.querySelector('.menu-label'),
+    'у пункта нет подписи');
 });
 
 test('большой карточки следующей недели на главном экране нет', async () => {
@@ -178,8 +201,10 @@ test('большой карточки следующей недели на гл�
   const text = document.getElementById('picker').textContent;
   assert.ok(!text.includes('Следующая неделя'),
     'карточка следующей недели засоряет главный экран');
-  assert.ok(!document.querySelector('#plan-next-week').closest('.totals-card'),
-    'иконка не должна быть в карточке с объёмом');
+  await openMenu();
+  assert.ok(!document.querySelector('[data-menu-item="plan-next-week"]')
+    .closest('.totals-card'),
+    'пункт не должен быть в карточке с объёмом');
 });
 
 test('нажатие шлёт propose_week для следующей недели', async () => {
@@ -191,7 +216,7 @@ test('нажатие шлёт propose_week для следующей недел�
     },
   });
 
-  click(document.querySelector('#plan-next-week'));
+  await clickMenuItem('plan-next-week');
   await waitFor(() => sent.length > 0);
 
   assert.equal(sent[0].type, 'propose_week');
@@ -199,11 +224,12 @@ test('нажатие шлёт propose_week для следующей недел�
   assert.ok(sent[0].reason, 'у команды нет причины');
 });
 
-test('на своей следующей неделе иконки нет', async () => {
+test('на своей следующей неделе пункта нет', async () => {
   await loadApp({week: makeWeek('active'), currentWeek: 4, selectedWeek: 5});
+  await openMenu();
 
-  assert.ok(!document.querySelector('#plan-next-week'),
-    'на самой следующей неделе иконка не нужна');
+  assert.ok(!document.querySelector('[data-menu-item="plan-next-week"]'),
+    'на самой следующей неделе пункт не нужен');
 });
 
 test('спланированная следующая неделя открывается, а не планируется заново',
@@ -229,12 +255,12 @@ test('спланированная следующая неделя открыв�
     await import(`${url}?t=${Date.now()}${Math.random()}`);
     await waitFor(() => document.getElementById('nav').children.length > 0);
 
-    const btn = document.querySelector('#plan-next-week');
-    assert.ok(btn, 'нет иконки следующей недели');
+    await openMenu();
+    const item = document.querySelector('[data-menu-item="plan-next-week"]');
+    assert.ok(item, 'в меню нет следующей недели');
     /* Уже предложенная неделя открывается, а не планируется заново —
      * поэтому команда propose_week не отправляется. */
-    assert.match(btn.getAttribute('aria-label'), /Открыть/i);
-    assert.match(btn.getAttribute('title'), /Открыть/i);
+    assert.match(item.textContent, /Открыть/i);
   });
 
 test('кнопка активации заблокирована, пока предыдущая неделя не закрыта',
@@ -296,12 +322,12 @@ test('воскресенье: на главном экране есть кноп
       selectedWeek: 4,
     });
 
-    const btn = document.querySelector('#plan-next-week');
-    assert.ok(btn,
-      `нет кнопки «Спланировать неделю» на главном экране (текст: ${document.getElementById('picker').textContent.slice(0, 120)})`);
-    /* Номер недели — в подсказке: на экране он только в тексте, а
-     * иконка должна остаться маленькой. */
-    assert.match(btn.getAttribute('aria-label'), /W5/,
+    await openMenu();
+    const item = document.querySelector('[data-menu-item="plan-next-week"]');
+    assert.ok(item,
+      `в меню нет пункта «Спланировать неделю» на главном экране (текст: ${document.getElementById('picker').textContent.slice(0, 120)})`);
+    /* Номер недели — в подписи: на экране он только в тексте. */
+    assert.match(item.textContent, /W5/,
       'не указан номер планируемой недели');
   });
 
@@ -318,7 +344,7 @@ test('воскресенье: планируется та неделя, что �
       },
     });
 
-    click(document.querySelector('#plan-next-week'));
+    await clickMenuItem('plan-next-week');
     await waitFor(() => sent.length > 0);
 
     assert.equal(sent[0].type, 'propose_week');

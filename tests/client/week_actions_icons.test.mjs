@@ -1,8 +1,12 @@
-/* Иконки действий недели в шапке карточки фокуса.
+/* Действия недели — в меню, с подписями.
  *
- * Три действия живут иконками в шапке: предложить следующую неделю,
- * перепланировать остаток, закрыть неделю. Иконки должны быть разными:
- * одинаковые иконки у разных действий читаются как одно.
+ * ТЗ Кирилла (29.11.2026): иконки в шапке карточки недели заменены на
+ * hamburger-меню — «я забываю, что они значат».
+ *
+ * Прежний файл проверял, что иконки у действий разные и у них есть
+ * подписи в `title`/`aria-label`. Теперь подпись — это текст пункта
+ * меню: она видна всегда, а не по наведению. Поэтому смысл проверок
+ * тот же, а форма — новая.
  *
  * Импортируется настоящий `client/app.js` — с его рендером и
  * обработчиками клика. Вместо сети и IndexedDB подставляются заглушки.
@@ -65,6 +69,7 @@ function setupDom() {
     + '<div id="appbar"></div><div id="picker"></div>'
     + '<div id="cardWrap" class="hidden"><div id="cardHost"></div></div>'
     + '<div id="detailWrap" class="hidden"><div id="detailHost"></div></div>'
+    + '<div class="menulayer hidden" id="menuLayer"><div class="menu-panel" id="menuHost"></div></div>'
     + '<nav id="nav"></nav></body></html>',
     {url: 'http://localhost/'});
 
@@ -122,10 +127,28 @@ async function loadApp({week, onCommand} = {}) {
   await waitFor(() => document.querySelectorAll('.slot').length > 0);
 }
 
-/* Иконка действия — текст кнопки. */
-function iconOf(selector) {
-  const el = document.querySelector(selector);
-  return el ? el.textContent.trim() : '';
+/* Открыть меню действий недели. */
+async function openMenu() {
+  const button = document.querySelector('#week-menu');
+  assert.ok(button, 'нет кнопки меню действий недели');
+  click(button);
+  await waitFor(() => {
+    const layer = document.getElementById('menuLayer');
+    return layer && !layer.classList.contains('hidden');
+  });
+}
+
+/* Пункты меню — по id. */
+function menuItems() {
+  return [...document.querySelectorAll('[data-menu-item]')].map((item) => ({
+    id: item.dataset.menuItem,
+    label: item.querySelector('.menu-label')
+      ? item.querySelector('.menu-label').textContent.trim()
+      : '',
+    note: item.querySelector('.menu-note')
+      ? item.querySelector('.menu-note').textContent.trim()
+      : '',
+  }));
 }
 
 /* ------------------------------------------------------------------ тесты */
@@ -134,82 +157,57 @@ beforeEach(() => {
   globalThis.__fixture = undefined;
 });
 
-test('иконка «предложить следующую неделю» отличается от иконки раздела «Неделя»', async () => {
-  /* Одинаковые иконки у разных действий читаются как одно действие:
-   * 📅 у «следующей недели» совпадала с 📅 в нижней навигации. */
+test('в меню есть все три действия недели', async () => {
   await loadApp({week: makeWeek('active')});
+  await openMenu();
 
-  const nextIcon = iconOf('#plan-next-week');
-  const weekSectionIcon = iconOf('#nav [data-screen="week"] .ico');
-
-  assert.ok(nextIcon, 'нет кнопки «предложить следующую неделю»');
-  assert.ok(weekSectionIcon, 'нет иконки раздела «Неделя»');
-  assert.notEqual(nextIcon, weekSectionIcon,
-    'иконка «следующей недели» совпадает с иконкой раздела «Неделя»');
-  /* Календарь у «следующей недели» читался как «текущая неделя»:
-   * 📅 означает «сейчас», а не «вперёд». */
-  assert.doesNotMatch(nextIcon, /📅/,
-    'у «следующей недели» календарь 📅 — он читается как текущая неделя');
+  const ids = menuItems().map((item) => item.id);
+  assert.ok(ids.includes('plan-next-week'), 'нет следующей недели');
+  assert.ok(ids.includes('replan'), 'нет перепланирования');
+  assert.ok(ids.includes('close'), 'нет закрытия недели');
 });
 
-test('у трёх действий недели разные иконки', async () => {
-  /* Следующая неделя, перепланирование остатка, закрытие недели —
-   * три разных действия и три разных знака. */
+test('у каждого пункта меню своя подпись', async () => {
+  /* Разные иконки у разных действий читались как одно действие.
+   * Теперь подпись видна всегда — и она должна различаться. */
   await loadApp({week: makeWeek('active')});
+  await openMenu();
 
-  const icons = [
-    iconOf('#plan-next-week'),
-    iconOf('#replan'),
-    iconOf('#close'),
-  ];
+  const labels = menuItems()
+    .filter((item) => item.id !== 'menu-close')
+    .map((item) => item.label);
 
-  assert.ok(icons.every((icon) => icon), 'какое-то из действий без иконки');
-  assert.equal(new Set(icons).size, 3,
-    `иконки действий недели повторяются: ${icons.join(' ')}`);
+  assert.ok(labels.every((label) => label), 'какой-то пункт без подписи');
+  assert.equal(new Set(labels).size, labels.length,
+    `подписи действий повторяются: ${labels.join(' | ')}`);
 });
 
-test('«Перепланировать остаток» — иконка в шапке, а не кнопка внизу', async () => {
-  /* Кнопка под текстом занимает много места на телефоне, а действие
-   * нечастое: его место — в шапке, среди других иконок. */
+test('подписи объясняют, что делает действие', async () => {
+  /* Подпись — это то, ради чего всё затевалось: по иконке человек не
+   * понимал, что действие делает. */
   await loadApp({week: makeWeek('active')});
+  await openMenu();
 
-  const btn = document.querySelector('#replan');
-  assert.ok(btn, 'нет кнопки «Перепланировать остаток»');
-  assert.ok(btn.closest('.goal-acts'),
-    'кнопка перепланирования не в шапке карточки фокуса');
-  assert.ok(!btn.classList.contains('action'),
-    'перепланирование осталось широкой кнопкой — она занимает место');
-});
-
-test('иконка перепланирования — не та же, что у следующей недели', async () => {
-  await loadApp({week: makeWeek('active')});
-
-  assert.notEqual(iconOf('#replan'), iconOf('#plan-next-week'),
-    'перепланирование и следующая неделя подписаны одинаковой иконкой');
-});
-
-test('у иконок есть подписи: title и aria-label', async () => {
-  /* У иконки без подписи нет имени: человек не знает, что она делает.
-   * Подпись обязательна и человеку, и тесту. */
-  await loadApp({week: makeWeek('active')});
-
-  for (const selector of ['#plan-next-week', '#replan', '#close']) {
-    const el = document.querySelector(selector);
-    assert.ok(el, `нет кнопки ${selector}`);
-    assert.ok(el.getAttribute('title'), `у ${selector} нет title`);
-    assert.ok(el.getAttribute('aria-label'), `у ${selector} нет aria-label`);
-  }
-});
-
-test('иконка перепланирования говорит, что это остаток недели', async () => {
-  await loadApp({week: makeWeek('active')});
-
-  const label = document.querySelector('#replan').getAttribute('aria-label');
-  assert.match(label, /остат/i,
+  const items = menuItems();
+  const replan = items.find((item) => item.id === 'replan');
+  assert.match(replan.label + ' ' + replan.note, /остат/i,
     'подпись не говорит, что перепланируется остаток');
+
+  const close = items.find((item) => item.id === 'close');
+  assert.match(close.label, /Закрыть неделю/,
+    'у закрытия недели нет понятной подписи');
 });
 
-test('нажатие по иконке перепланирования шлёт команду', async () => {
+test('подпись следующей недели говорит, какая это неделя', async () => {
+  await loadApp({week: makeWeek('active')});
+  await openMenu();
+
+  const next = menuItems().find((item) => item.id === 'plan-next-week');
+  assert.ok(next, 'нет пункта следующей недели');
+  assert.match(next.note, /4/, 'в подписи нет номера недели');
+});
+
+test('нажатие по пункту меню шлёт команду', async () => {
   const sent = [];
   await loadApp({
     week: makeWeek('active'),
@@ -219,8 +217,47 @@ test('нажатие по иконке перепланирования шлёт
     },
   });
 
-  click(document.querySelector('#replan'));
+  await openMenu();
+  click(document.querySelector('[data-menu-item="replan"]'));
   await waitFor(() => sent.length > 0);
 
   assert.equal(sent[0].type, 'replan_remainder');
+});
+
+test('нажатие по закрытию недели шлёт команду', async () => {
+  const sent = [];
+  await loadApp({
+    week: makeWeek('active'),
+    onCommand: (command) => {
+      sent.push(command);
+      return Promise.resolve({version: 42, data: {status: 'applied'}});
+    },
+  });
+
+  await openMenu();
+  click(document.querySelector('[data-menu-item="close"]'));
+  await waitFor(() => sent.length > 0);
+
+  assert.equal(sent[0].type, 'close_week');
+});
+
+test('кнопка меню подписана для человека и для программы', async () => {
+  /* Подпись обязательна и человеку, и тесту: у иконки без подписи нет
+   * имени. */
+  await loadApp({week: makeWeek('active')});
+
+  const el = document.querySelector('#week-menu');
+  assert.ok(el, 'нет кнопки меню');
+  assert.ok(el.getAttribute('title'), 'у кнопки меню нет title');
+  assert.ok(el.getAttribute('aria-label'), 'у кнопки меню нет aria-label');
+});
+
+test('закрытие недели выделено в меню', async () => {
+  /* Закрытие необратимо — его видно отдельно. */
+  await loadApp({week: makeWeek('active')});
+  await openMenu();
+
+  const close = document.querySelector('[data-menu-item="close"]');
+  assert.ok(close.classList.contains('danger'),
+    'закрытие недели не выделено в меню');
 });

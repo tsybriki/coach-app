@@ -82,6 +82,9 @@ const picker = document.getElementById('picker');
 const nav = document.getElementById('nav');
 const bar = document.getElementById('appbar');
 const cardWrap = document.getElementById('cardWrap');
+/* Слой меню действий недели — оверлей поверх экрана. */
+const menuLayer = document.getElementById('menuLayer');
+const menuHost = document.getElementById('menuHost');
 const cardHost = document.getElementById('cardHost');
 const detailWrap = document.getElementById('detailWrap');
 const detailHost = document.getElementById('detailHost');
@@ -704,50 +707,161 @@ function exportButton() {
  * что была на главном экране: в неделю, которую ещё можно предложить.
  * Если предложение уже есть — открывает её.
  */
+/* Спланировать следующую неделю — до закрытия текущей.
+ *
+ * Команда уходит на неделю после текущей: туда и возвращаемся.
+ *
+ * Отдельная функция: пункт меню и кнопка в шапке идут одним путём.
+ */
+async function planNextWeek() {
+  const next = nextPlannableWeek();
+  if (!next) return;
+  const macro = macroWeekOf(next);
+  /* Уже предложена — открываем её, а не предлагаем заново. Так же,
+   * как делала большая карточка: «Открыть неделю» вместо
+   * «Спланировать». */
+  if (macro && macro.status) {
+    await openSeasonWeek(next);
+    return;
+  }
+  showMessage('Планирую следующую неделю…');
+  state.busy = true;
+  render();
+  // Планирование — действие с текущей неделей: ручной выбор отпускаем.
+  unpinSeasonWeek();
+  await queueCommand({
+    id: `propose-${next}-${Date.now()}`,
+    type: 'propose_week',
+    args: {season_week: next},
+    reason: 'планирование следующей недели',
+    expected_version: state.version,
+  });
+  await flushOutbox();
+  await load();
+  state.busy = false;
+  if (state.messageKind === 'error' && state.message) {
+    render();
+    return;
+  }
+  showMessage('Следующая неделя спланирована');
+  render();
+  return;
+}
+
 function focusCard(week) {
   const focus = week.focus || '';
   const status = week.status || 'proposed';
 
-  const closeBtn = status === 'active'
-    ? `<button class="card-act" id="close" title="Закрыть неделю"
-         aria-label="Закрыть неделю" data-week-command="close_week"
-         data-week-pending="Закрываю неделю…"
-         data-week-done="Неделя закрыта">🔒</button>`
-    : '';
+  /* Действия недели — в меню, а не иконками в шапке.
+   *
+   * Иконки (📋 ➡️ ♻️ 🔒) стояли рядом, и Кирилл их не помнил: «я
+   * забываю, что они значат». Меню с подписями читается без
+   * вспоминания, а в шапке остаётся одна кнопка.
+   */
+  const menuBtn = `<button class="card-act" id="week-menu"
+      title="Действия с неделей" aria-label="Действия с неделю">☰</button>`;
+
+  return `<div class="card goal">
+      <div class="goal-head">
+        <h3>Фокус недели</h3>
+        <div class="goal-acts">${menuBtn}</div>
+      </div>
+      ${focus ? `<p class="lead">${escapeHtml(focus)}</p>` : ''}
+      ${progressBlock(week.progress)}
+    </div>`;
+}
+
+/* Пункты меню действий недели.
+ *
+ * Подпись обязательна: смысл пункта — в тексте, а не в иконке.
+ * Порядок — от безопасного к необратимому.
+ */
+function weekMenuItems(week) {
+  const status = week.status || 'proposed';
+  const items = [];
+
+  items.push({
+    id: 'export-week',
+    label: 'Экспорт недели',
+    note: 'Скопировать отчёт за неделю',
+  });
+
+  /* Следующая неделя — только если её есть чем предложить или открыть. */
+  const next = nextPlannableWeek();
+  if (next && state.seasonWeek !== next) {
+    const macro = macroWeekOf(next);
+    if (macro) {
+      const planned = Boolean(macro.status);
+      items.push({
+        id: 'plan-next-week',
+        label: planned ? 'Открыть предложенную неделю'
+          : 'Предложить следующую неделю',
+        note: `W${next}`,
+      });
+    }
+  }
 
   /* Перепланировать остаток — действие для недели в процессе.
    *
    * Тренировки без факта возвращаются в план, неделя — в `proposed`,
    * и дальше работает обычный режим propose: пересборка по правилам,
    * ручная правка, активация. Выполненное (с фактом) не трогается.
-   *
-   * У proposed-недели это же действие называется «Предложить
-   * заново» — там отдельная кнопка не нужна.
-   *
-   * Иконка — ♻️ (план заново), в шапке рядом с другими действиями.
-   * Кнопка под текстом занимала пол-экрана телефона, а действие
-   * нечастое: его место — среди иконок, а не в отдельной полосе.
    */
-  const replanBtn = status === 'active'
-    ? `<button class="card-act" id="replan" title="Перепланировать остаток недели"
-         aria-label="Перепланировать остаток недели"
-         data-week-command="replan_remainder"
-         data-week-pending="Перепланирую остаток…"
-         data-week-done="Остаток перепланирован — неделю можно править">♻️</button>`
-    : '';
+  if (status === 'active') {
+    items.push({
+      id: 'replan',
+      label: 'Перепланировать остаток',
+      note: 'Сделано останется, остальное — в план',
+      command: 'replan_remainder',
+      pending: 'Перепланирую остаток…',
+      done: 'Остаток перепланирован — неделю можно править',
+    });
+  }
 
-  // Следующая неделя — только если её есть чем предложить или открыть.
-  const nextBtn = nextWeekButton();
+  /* Закрытие — только у активной недели: закрывают активную. */
+  if (status === 'active') {
+    items.push({
+      id: 'close',
+      label: 'Закрыть неделю',
+      note: 'Записать итоги недели',
+      danger: true,
+      command: 'close_week',
+      pending: 'Закрываю неделю…',
+      done: 'Неделя закрыта',
+    });
+  }
 
+  return items;
+}
 
-  return `<div class="card goal">
-      <div class="goal-head">
-        <h3>Фокус недели</h3>
-        <div class="goal-acts">${exportButton()}${nextBtn}${replanBtn}${closeBtn}</div>
-      </div>
-      ${focus ? `<p class="lead">${escapeHtml(focus)}</p>` : ''}
-      ${progressBlock(week.progress)}
-    </div>`;
+/* Показать меню действий недели — оверлеем поверх экрана. */
+function openWeekMenu(week) {
+  const items = weekMenuItems(week);
+  if (!menuLayer || !menuHost) return;
+
+  menuHost.innerHTML = `
+    <div class="menu-title">Действия с неделей</div>
+    ${items.map((item) => `
+      <button class="menu-item${item.danger ? ' danger' : ''}"
+          data-menu-item="${escapeHtml(item.id)}"
+          ${item.command ? `data-week-command="${escapeHtml(item.command)}"
+          data-week-pending="${escapeHtml(item.pending || '')}"
+          data-week-done="${escapeHtml(item.done || '')}"` : ''}>
+        <span class="menu-label">${escapeHtml(item.label)}</span>
+        ${item.note ? `<span class="menu-note">${escapeHtml(item.note)}</span>` : ''}
+      </button>`).join('')}
+    <button class="menu-item menu-close" data-menu-item="menu-close">
+      <span class="menu-label">Закрыть меню</span>
+    </button>`;
+
+  menuLayer.classList.remove('hidden');
+}
+
+/* Спрятать меню. */
+function closeWeekMenu() {
+  if (!menuLayer) return;
+  menuLayer.classList.add('hidden');
+  if (menuHost) menuHost.innerHTML = '';
 }
 
 /* Экспорт недели: отчёт в Markdown → буфер обмена.
@@ -3251,6 +3365,57 @@ document.addEventListener('click', async (event) => {
     return;
   }
 
+  /* Меню действий недели.
+   *
+   * Меню — оверлей поверх экрана: открытие и закрытие не должны
+   * перерисовывать экран недели (перерисовка прокручивает его к
+   * сегодняшнему дню и сбрасывает место, откуда открыли меню).
+   */
+  if (closest('#week-menu')) {
+    if (menuLayer && !menuLayer.classList.contains('hidden')) {
+      closeWeekMenu();
+    } else {
+      openWeekMenu(state.week || {});
+    }
+    return;
+  }
+
+  /* Пункт меню. Меню закрывается сразу: дальше действие уходит
+   * своей дорогой. */
+  const menuItem = closest('[data-menu-item]');
+  if (menuItem) {
+    const itemId = menuItem.dataset.menuItem;
+    if (itemId === 'menu-close') {
+      closeWeekMenu();
+      return;
+    }
+    closeWeekMenu();
+    if (itemId === 'export-week') {
+      await exportWeek();
+      return;
+    }
+    if (itemId === 'plan-next-week') {
+      await planNextWeek();
+      return;
+    }
+    /* Команды недели (перепланировать, закрыть) — обычный путь:
+     * те же атрибуты `data-week-command`, что и у кнопок. */
+    const command = menuItem.closest('[data-week-command]')
+      || menuItem.querySelector('[data-week-command]');
+    if (command) {
+      await runWeekCommand(command.dataset.weekCommand,
+        command.dataset.weekPending,
+        command.dataset.weekDone);
+    }
+    return;
+  }
+
+  /* Тап вне меню — закрыть. */
+  if (menuLayer && !menuLayer.classList.contains('hidden')) {
+    closeWeekMenu();
+    return;
+  }
+
   /* Экспорт недели — копия отчёта в буфер. */
   if (closest('#export-week')) {
     await exportWeek();
@@ -3292,37 +3457,7 @@ document.addEventListener('click', async (event) => {
    *
    * Команда уходит на неделю после текущей: туда и возвращаемся. */
   if (closest('#plan-next-week')) {
-    const next = nextPlannableWeek();
-    if (!next) return;
-    const macro = macroWeekOf(next);
-    /* Уже предложена — открываем её, а не предлагаем заново. Так же,
-     * как делала большая карточка: «Открыть неделю» вместо
-     * «Спланировать». */
-    if (macro && macro.status) {
-      await openSeasonWeek(next);
-      return;
-    }
-    showMessage('Планирую следующую неделю…');
-    state.busy = true;
-    render();
-    // Планирование — действие с текущей неделей: ручной выбор отпускаем.
-    unpinSeasonWeek();
-    await queueCommand({
-      id: `propose-${next}-${Date.now()}`,
-      type: 'propose_week',
-      args: {season_week: next},
-      reason: 'планирование следующей недели',
-      expected_version: state.version,
-    });
-    await flushOutbox();
-    await load();
-    state.busy = false;
-    if (state.messageKind === 'error' && state.message) {
-      render();
-      return;
-    }
-    showMessage('Следующая неделя спланирована');
-    render();
+    await planNextWeek();
     return;
   }
 

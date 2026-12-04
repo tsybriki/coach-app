@@ -78,6 +78,7 @@ function setupDom() {
     + '<div id="appbar"></div><div id="picker"></div>'
     + '<div id="cardWrap" class="hidden"><div id="cardHost"></div></div>'
     + '<div id="detailWrap" class="hidden"><div id="detailHost"></div></div>'
+    + '<div class="menulayer hidden" id="menuLayer"><div class="menu-panel" id="menuHost"></div></div>'
     + '<nav id="nav"></nav></body></html>',
     {url: 'http://localhost/'});
 
@@ -166,21 +167,46 @@ function openWeek() {
   click(document.querySelector('#nav [data-screen="week"]'));
 }
 
+/* Открыть меню действий недели и нажать пункт.
+ *
+ * Действия недели переехали из иконок в меню (ТЗ Кирилла, 29.11.2026):
+ * иконки пользователь не запоминал.
+ */
+async function openMenu() {
+  const button = document.querySelector('#week-menu');
+  assert.ok(button, 'нет кнопки меню действий недели');
+  click(button);
+  await waitFor(() => {
+    const layer = document.getElementById('menuLayer');
+    return layer && !layer.classList.contains('hidden');
+  });
+}
+
+async function clickMenuItem(itemId) {
+  await openMenu();
+  const item = document.querySelector(`[data-menu-item="${itemId}"]`);
+  assert.ok(item, `в меню нет пункта «${itemId}»`);
+  click(item);
+}
+
 /* ------------------------------------------------------------------ тесты */
 
-test('на экране недели есть кнопка экспорта', async () => {
+test('на экране недели экспорт есть в меню', async () => {
   await loadApp();
   openWeek();
 
-  const button = document.querySelector('#export-week');
-  assert.ok(button, 'нет кнопки экспорта недели');
+  await openMenu();
+  const item = document.querySelector('[data-menu-item="export-week"]');
+  assert.ok(item, 'в меню нет экспорта недели');
+  assert.match(item.textContent, /Экспорт недели/,
+    'у пункта нет подписи — ради подписей всё и затевалось');
 });
 
 test('экспорт копирует отчёт в буфер', async () => {
   const {copied} = await loadApp();
   openWeek();
 
-  click(document.querySelector('#export-week'));
+  await clickMenuItem('export-week');
   await waitFor(() => copied.length > 0);
 
   assert.equal(copied.length, 1, 'в буфер положили не один текст');
@@ -194,7 +220,7 @@ test('после копирования — уведомление', async () =>
   await loadApp();
   openWeek();
 
-  click(document.querySelector('#export-week'));
+  await clickMenuItem('export-week');
   await waitFor(() => {
     const msg = document.querySelector('#msg');
     return msg && /скопирован/i.test(msg.textContent);
@@ -209,7 +235,7 @@ test('отчёт запрашивается у сервера', async () => {
   const {requests} = await loadApp();
   openWeek();
 
-  click(document.querySelector('#export-week'));
+  await clickMenuItem('export-week');
   await waitFor(() => requests.length > 0);
 
   assert.equal(requests.length, 1, 'отчёт не запрошен у сервера');
@@ -219,7 +245,7 @@ test('при недоступном буфере отчёт показан те�
   await loadApp({clipboardFails: true});
   openWeek();
 
-  click(document.querySelector('#export-week'));
+  await clickMenuItem('export-week');
   await waitFor(() => document.querySelector('#report-text') !== null);
 
   const field = document.querySelector('#report-text');
@@ -232,7 +258,7 @@ test('при недоступном буфере сказано, что он н�
   await loadApp({clipboardFails: true});
   openWeek();
 
-  click(document.querySelector('#export-week'));
+  await clickMenuItem('export-week');
   await waitFor(() => {
     const msg = document.querySelector('#msg');
     return msg && /буфер/i.test(msg.textContent);
@@ -247,7 +273,7 @@ test('экран отчёта закрывается', async () => {
   await loadApp({clipboardFails: true});
   openWeek();
 
-  click(document.querySelector('#export-week'));
+  await clickMenuItem('export-week');
   await waitFor(() => document.querySelector('#report-close') !== null);
 
   click(document.querySelector('#report-close'));
@@ -271,31 +297,33 @@ test('экран отчёта закрывается', async () => {
  * нужнее всего.
  */
 
-test('кнопка экспорта есть на экране активной недели', async () => {
+test('экспорт есть в меню активной недели', async () => {
   await loadApp();
   openWeek();
-  assert.ok(document.querySelector('#export-week'),
-    'нет кнопки экспорта на экране недели');
+  await openMenu();
+  assert.ok(document.querySelector('[data-menu-item="export-week"]'),
+    'в меню активной недели нет экспорта');
 });
 
-test('кнопка экспорта есть на экране закрытой недели', async () => {
+test('экспорт есть в меню закрытой недели', async () => {
   await loadApp({week: makeWeek('closed', {summary: SUMMARY})});
   openWeek();
-  assert.ok(document.querySelector('#export-week'),
-    'нет кнопки экспорта на закрытой неделе');
+  await openMenu();
+  assert.ok(document.querySelector('[data-menu-item="export-week"]'),
+    'в меню закрытой недели нет экспорта');
 });
 
-test('кнопка экспорта на закрытой неделе — в саммари, то есть на виду', async () => {
+test('кнопка меню на закрытой неделе — в саммари, то есть на виду', async () => {
   /* Саммари закреплено сверху и не прокручивается: кнопка в нём всегда
    * на экране. Кнопка в списке тренировок уехала бы вниз. */
   await loadApp({week: makeWeek('closed', {summary: SUMMARY})});
   openWeek();
 
-  const button = document.querySelector('#export-week');
-  assert.ok(button, 'нет кнопки экспорта');
+  const button = document.querySelector('#week-menu');
+  assert.ok(button, 'нет кнопки меню');
   const summary = document.querySelector('.week-summary');
   assert.ok(summary && summary.contains(button),
-    'кнопка экспорта не в закреплённом саммари');
+    'кнопка меню не в закреплённом саммари');
 });
 
 test('кнопка экспорта есть на экране факта', async () => {
@@ -324,6 +352,8 @@ test('экспорт с экрана факта тоже копирует отч
   const {copied} = await loadApp({week: makeWeek('closed', {summary: SUMMARY})});
   click(document.querySelector('#nav [data-screen="fact"]'));
 
+  /* На экране «Факт» шапка осталась как была: там экспорт — иконка.
+   * Меню переделано только в карточке недели (ТЗ Кирилла, 29.11.2026). */
   click(document.querySelector('#export-week'));
   await waitFor(() => copied.length > 0);
 

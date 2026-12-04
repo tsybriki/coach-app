@@ -68,6 +68,7 @@ function setupDom() {
     + '<div id="appbar"></div><div id="picker"></div>'
     + '<div id="cardWrap" class="hidden"><div id="cardHost"></div></div>'
     + '<div id="detailWrap" class="hidden"><div id="detailHost"></div></div>'
+    + '<div class="menulayer hidden" id="menuLayer"><div class="menu-panel" id="menuHost"></div></div>'
     + '<nav id="nav"></nav></body></html>',
     {url: 'http://localhost/'});
 

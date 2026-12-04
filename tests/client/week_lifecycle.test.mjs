@@ -65,6 +65,7 @@ function setupDom() {
     + '<div id="appbar"></div><div id="picker"></div>'
     + '<div id="cardWrap" class="hidden"><div id="cardHost"></div></div>'
     + '<div id="detailWrap" class="hidden"><div id="detailHost"></div></div>'
+    + '<div class="menulayer hidden" id="menuLayer"><div class="menu-panel" id="menuHost"></div></div>'
     + '<nav id="nav"></nav></body></html>',
     {url: 'http://localhost/'});
 
@@ -130,6 +131,23 @@ function sentCommands() {
 
 /* ------------------------------------------------------------------ тесты */
 
+
+/* Открыть меню действий недели.
+ *
+ * Действия недели переехали из иконок в меню (ТЗ Кирилла, 29.11.2026).
+ */
+async function openMenu() {
+  const button = document.querySelector('#week-menu');
+  assert.ok(button, 'нет кнопки меню действий недели');
+  button.dispatchEvent(new global.window.MouseEvent('click', {
+    bubbles: true, cancelable: true,
+  }));
+  await waitFor(() => {
+    const layer = document.getElementById('menuLayer');
+    return layer && !layer.classList.contains('hidden');
+  });
+}
+
 beforeEach(() => {
   globalThis.__fixture = undefined;
 });
@@ -142,26 +160,25 @@ test('предложенная неделя: есть «Активировать
   assert.ok(!document.querySelector('#close'), 'у proposed-недели не должно быть «Закрыть»');
 });
 
-test('активная неделя: есть «Закрыть неделю»', async () => {
+test('активная неделя: в меню есть «Закрыть неделю»', async () => {
   await loadApp({week: makeWeek('active')});
+  await openMenu();
 
-  assert.ok(document.querySelector('#close'), 'нет кнопки «Закрыть неделю»');
+  assert.ok(document.querySelector('[data-menu-item="close"]'),
+    'в меню нет «Закрыть неделю»');
   assert.ok(!document.querySelector('#activate'), 'активную неделю активировать нельзя');
 });
 
-/* Закрытие — замок в шапке карточки «Фокус недели»: действие
- * необратимое, и отдельная маленькая кнопка не нажимается случайно. */
-test('кнопка закрытия — в шапке карточки «Фокус недели»', async () => {
+/* Закрытие — в меню действий недели: действие необратимое, и
+ * подпись у него явная, а не значок. */
+test('закрытие — в меню, с подписью', async () => {
   await loadApp({week: makeWeek('active')});
+  await openMenu();
 
-  const head = document.querySelector('.goal-head');
-  assert.ok(head, 'нет шапки карточки фокуса');
-  const close = head.querySelector('#close');
-  assert.ok(close, 'в шапке карточки фокуса нет кнопки закрытия');
-  // Иконка замка: по ней понятно, что это закрыть.
-  assert.match(close.textContent, /🔒/, 'нет иконки замка');
-  assert.ok(close.getAttribute('title'),
-    'у кнопки закрытия нет подсказки');
+  const close = document.querySelector('[data-menu-item="close"]');
+  assert.ok(close, 'в меню нет кнопки закрытия');
+  assert.match(close.textContent, /Закрыть неделю/,
+    'у закрытия нет подписи — по иконке человек не понимал, что это');
 });
 
 test('кнопка закрытия не вынесена в отдельную карточку', async () => {
@@ -312,7 +329,8 @@ test('отказ сервера виден на экране, а не молчи
     },
   });
 
-  click(document.querySelector('#close'));
+  await openMenu();
+  click(document.querySelector('[data-menu-item="close"]'));
   await waitFor(() => {
     const msg = document.querySelector('#msg');
     return msg && msg.textContent.includes('закрыть можно только');

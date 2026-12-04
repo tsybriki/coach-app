@@ -799,6 +799,97 @@ h3 {
   cursor: default;
 }
 
+/* Меню действий недели — оверлей поверх экрана.
+ *
+ * Отдельный слой, а не часть карточки: перерисовка карточки недели
+ * прокручивает экран к сегодняшнему дню, а меню открывается поверх
+ * того места, откуда его открыли.
+ *
+ * Фон полупрозрачный: видно, что это слой поверх экрана, а не новая
+ * страница.
+ */
+.menulayer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.menulayer.hidden {
+  display: none;
+}
+
+/* Панель — как карточка: та же рамка, тот же фон. */
+.menu-panel {
+  width: 100%;
+  max-width: 420px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.menu-title {
+  padding: 6px 10px 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Пункт меню — подпись главная, пояснение вторым рядом.
+ *
+ * Смысл пункта — в тексте: иконки без подписи пользователь не
+ * запоминал (ТЗ Кирилла, 29.11.2026).
+ */
+.menu-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 11px 12px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.menu-item:hover {
+  background: var(--panel2);
+}
+
+.menu-item:active {
+  background: var(--bg);
+}
+
+.menu-label {
+  font-size: 15px;
+}
+
+.menu-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Закрытие недели — необратимо, поэтому выделено. */
+.menu-item.danger .menu-label {
+  color: var(--warn);
+}
+
+/* «Закрыть меню» — последним, отделён: это не действие с неделей. */
+.menu-close {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 8px 8px;
+  color: var(--muted);
+}
+
 .card.warn {
   border-color: rgba(255, 155, 106, 0.4);
   background: rgba(255, 155, 106, 0.05);

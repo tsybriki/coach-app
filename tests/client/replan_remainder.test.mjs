@@ -63,6 +63,7 @@ function setupDom() {
     + '<div id="appbar"></div><div id="picker"></div>'
     + '<div id="cardWrap" class="hidden"><div id="cardHost"></div></div>'
     + '<div id="detailWrap" class="hidden"><div id="detailHost"></div></div>'
+    + '<div class="menulayer hidden" id="menuLayer"><div class="menu-panel" id="menuHost"></div></div>'
     + '<nav id="nav"></nav></body></html>',
     {url: 'http://localhost/'});
 
@@ -123,6 +124,29 @@ async function loadApp({week, onCommand} = {}) {
  * Перехват — в `sendCommand` заглушки: она зовёт `onCommand` из
  * фикстуры, а та кладёт команду в `fixture.sent`.
  */
+
+/* Открыть меню действий недели и нажать пункт.
+ *
+ * Действия недели переехали из иконок в меню (ТЗ Кирилла, 29.11.2026):
+ * иконки пользователь не запоминал.
+ */
+async function openMenu() {
+  const button = document.querySelector('#week-menu');
+  assert.ok(button, 'нет кнопки меню действий недели');
+  click(button);
+  await waitFor(() => {
+    const layer = document.getElementById('menuLayer');
+    return layer && !layer.classList.contains('hidden');
+  });
+}
+
+async function clickMenuItem(itemId) {
+  await openMenu();
+  const item = document.querySelector(`[data-menu-item="${itemId}"]`);
+  assert.ok(item, `в меню нет пункта «${itemId}»`);
+  click(item);
+}
+
 function sentCommands() {
   return globalThis.__fixture.sent || [];
 }
@@ -147,38 +171,39 @@ beforeEach(() => {
   globalThis.__fixture = undefined;
 });
 
-test('активная неделя: есть иконка «Перепланировать остаток»', async () => {
+test('активная неделя: в меню есть «Перепланировать остаток»', async () => {
   await loadApp({week: makeWeek('active')});
+  await openMenu();
 
-  const btn = document.querySelector('#replan');
-  assert.ok(btn, 'нет кнопки «Перепланировать остаток»');
-  /* Иконка в шапке, а не широкая кнопка под текстом: действие нечастое,
+  const item = document.querySelector('[data-menu-item="replan"]');
+  assert.ok(item, 'в меню нет «Перепланировать остаток»');
+  /* Пункт меню, а не широкая кнопка под текстом: действие нечастое,
    * а кнопка занимает много места на телефоне. */
-  assert.ok(btn.closest('.goal-acts'),
-    'иконка перепланирования не в шапке карточки фокуса');
-  assert.match(btn.getAttribute('aria-label'), /Перепланировать остаток/i);
+  assert.match(item.textContent, /Перепланировать остаток/i);
 });
 
-test('предложенная неделя: кнопки перепланирования нет', async () => {
+test('предложенная неделя: перепланирования в меню нет', async () => {
   /* Перепланировать остаток — действие для недели в процессе.
    * У proposed-недели есть «Предложить заново»: это то же самое. */
   await loadApp({week: makeWeek('proposed')});
+  await openMenu();
 
-  assert.ok(!document.querySelector('#replan'),
+  assert.ok(!document.querySelector('[data-menu-item="replan"]'),
     'у proposed-недели не должно быть «Перепланировать остаток»');
 });
 
-test('закрытая неделя: кнопки перепланирования нет', async () => {
+test('закрытая неделя: перепланирования в меню нет', async () => {
   await loadApp({week: makeWeek('closed')});
+  await openMenu();
 
-  assert.ok(!document.querySelector('#replan'),
+  assert.ok(!document.querySelector('[data-menu-item="replan"]'),
     'у закрытой недели не должно быть «Перепланировать остаток»');
 });
 
 test('нажатие шлёт команду replan_remainder', async () => {
   const sent = await loadAppWithCommands(makeWeek('active'));
 
-  click(document.querySelector('#replan'));
+  await clickMenuItem('replan');
   await waitFor(() => sent.length > 0);
 
   assert.equal(sent.length, 1, 'команда отправлена не один раз');
@@ -191,14 +216,14 @@ test('после нажатия неделя остаётся на экране'
   /* Команда уходит, экран перерисовывается — но не должен ломаться. */
   await loadAppWithCommands(makeWeek('active'));
 
-  click(document.querySelector('#replan'));
+  await clickMenuItem('replan');
   await waitFor(() => sentCommands().length > 0);
   await waitFor(() => document.getElementById('picker').textContent.trim());
 
   assert.ok(document.querySelectorAll('#picker .slot').length > 0,
     'экран недели не отрисован после команды');
-  assert.ok(document.querySelector('#replan'),
-    'кнопка перепланирования пропала с экрана');
+  assert.ok(document.querySelector('#week-menu'),
+    'кнопка меню пропала с экрана');
 });
 
 test('двойной тап отправляет команду один раз', async () => {
@@ -211,7 +236,7 @@ test('двойной тап отправляет команду один раз'
    * ничего не проверит. */
   await loadAppWithCommands(makeWeek('active'));
 
-  click(document.querySelector('#replan'));
+  await clickMenuItem('replan');
   const fresh = document.querySelector('#replan');
   if (fresh) click(fresh);
   await waitFor(() => sentCommands().length > 0);
@@ -227,7 +252,7 @@ test('двойной тап по закрытию отправляет кома�
    * Второй клик — по свежей кнопке, как тапает человек. */
   await loadAppWithCommands(makeWeek('active'));
 
-  click(document.querySelector('#close'));
+  await clickMenuItem('close');
   const fresh = document.querySelector('#close');
   if (fresh) click(fresh);
   await waitFor(() => sentCommands().length > 0);
