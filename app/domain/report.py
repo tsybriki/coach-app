@@ -45,6 +45,7 @@ from app.domain.feedback import (
     WANT_ONE_MORE_VALUES,
     workout_kind_of,
 )
+from app.domain.workout_types import workout_type_of
 
 __all__ = [
     "ReportRow",
@@ -52,7 +53,9 @@ __all__ = [
     "format_pace",
     "letter_for",
     "phase_title",
+    "work_spec_of",
     "workout_plan_label",
+    "workout_type_of",
 ]
 
 
@@ -122,23 +125,19 @@ DANIELS_LETTER = {
 
 
 def letter_for(workout: Workout) -> str:
-    """Буква типа тренировки: E, L, R, T, I."""
+    """Буква типа тренировки: E, L, R, T, I.
+
+    Тип определяется по шагам (`app/domain/workout_types.py`), а не по
+    `kind`: у разных источников `kind` разный, и неизвестное значение
+    раньше давало «T» — все тренировки в отчёте помечались как
+    пороговые (ТЗ Кирилла, 04.12.2026).
+    """
     return _letter_for(workout)
 
 
 def _letter_for(workout: Workout) -> str:
     """Буква типа тренировки: E, L, R, T, I."""
-    kind = (workout.kind or "").strip().lower()
-    if kind in DANIELS_LETTER:
-        return DANIELS_LETTER[kind]
-    if kind in KIND_LETTER:
-        return KIND_LETTER[kind]
-    # Длинная пробежка в Z2 (`long_Z2`) — это L.
-    if kind.startswith("long"):
-        return "L"
-    if kind == "quality":
-        return "T"
-    return "T"
+    return workout_type_of(workout) or "E"
 
 
 def workout_plan_label(workout: Workout) -> str:
@@ -172,6 +171,41 @@ def _plan_distance_km(workout: Workout) -> float | None:
     if total <= 0:
         return None
     return total / 1000.0
+
+
+def work_spec_of(workout: Workout) -> str:
+    """Состав работы — «3×1600 м», «5×10 мин», «10 км».
+
+    Число отрезков и длина одного: по шагам сета. Без сета — весь
+    объём тренировки.
+    """
+    reps = 0
+    rep_volume = 0.0
+    rep_minutes = 0.0
+    distance_m = 0.0
+    for step in workout.steps:
+        focus_value = step.focus_value or {}
+        if step.target_type.value == "distance":
+            distance_m += float(step.target_value)
+        if focus_value.get("set_reps"):
+            reps = int(focus_value["set_reps"])
+        if (reps and step.role.value == "work"
+                and not rep_volume and not rep_minutes):
+            if step.target_type.value == "distance":
+                rep_volume = float(step.target_value)
+            else:
+                rep_minutes = float(step.target_value)
+    if reps:
+        if rep_volume:
+            return f"{reps}×{int(round(rep_volume))} м"
+        if rep_minutes:
+            return f"{reps}×{int(round(rep_minutes))} мин"
+        return f"{reps} отрезков"
+    if distance_m >= 1000:
+        return f"{distance_m / 1000:.0f} км"
+    if distance_m > 0:
+        return f"{int(round(distance_m))} м"
+    return ""
 
 
 def _plan_reps(workout: Workout) -> str:
@@ -256,10 +290,9 @@ def _feedback_text(workout: Workout) -> str:
     kind = workout_kind_of(workout)
     parts: list[str] = []
 
-    body = feedback.get("body_status")
-    if body in BODY_STATUS_VALUES:
-        parts.append(f"Тело: {BODY_STATUS_VALUES[body]}")
-
+    # «Тело» в этой колонке не выводится: у него своя колонка таблицы.
+    # Дублировать значило бы показать одно и то же дважды (ТЗ Кирилла,
+    # 04.12.2026).
     if kind == "easy":
         feel = feedback.get("easy_feel")
         if feel in EASY_FEEL_VALUES:
@@ -409,6 +442,24 @@ class ReportInput:
     next_phase_id: str | None = None
     next_phase_number: int | None = None
     next_week_exists: bool = False
+    # Ключевые работы недели: метрики строго по рабочим отрезкам.
+    key_works: list[KeyWorkLine] = field(default_factory=list)
+
+
+@dataclass
+class KeyWorkLine:
+    """Строка блока «Ключевые работы»."""
+
+    day: str
+    letter: str
+    work_spec: str
+    work_pace_sec_per_km: float | None = None
+    work_watts: int | None = None
+    work_hr: int | None = None
+    work_ef: float | None = None
+    hr_drift_bpm: int | None = None
+    hr_end_max: int | None = None
+    power_fade_pct: float | None = None
 
 
 def build_report(
@@ -444,6 +495,21 @@ def build_report(
     for row in rows:
         lines.append("| " + " | ".join(_row_cells(row)) + " |")
 
+    key_lines = _key_work_lines(data.key_works)
+    if key_lines:
+        lines.append("")
+        lines.append("## Ключевые работы (только рабочие отрезки)")
+        lines.append("")
+        lines.append(
+            "| День | Тип (Работа) | Темп | Вт | ЧСС | EF "
+            "| Дрейф ЧСС (2→посл) | Пик ЧСС | Спад Вт (2→посл) |"
+        )
+        lines.append(
+            "| :--- | :--- | :--- | :--- | :--- | :--- "
+            "| :--- | :--- | :--- |"
+        )
+        lines.extend(key_lines)
+
     comments = _comment_lines(rows)
     if comments:
         lines.append("")
@@ -455,6 +521,35 @@ def build_report(
     lines.extend(_next_week_lines(data))
 
     return "\n".join(lines) + "\n"
+
+
+def _signed(value: float | None, digits: int = 0, suffix: str = "") -> str:
+    """Величина со знаком: «+4», «-1», «+0»."""
+    if value is None:
+        return DASH
+    rounded = round(value, digits)
+    sign = "+" if rounded >= 0 else "-"
+    body = (f"{abs(rounded):.{digits}f}" if digits
+            else str(int(abs(rounded))))
+    return f"{sign}{body}{suffix}"
+
+
+def _key_work_lines(items: list[KeyWorkLine]) -> list[str]:
+    """Строки блока «Ключевые работы»."""
+    lines: list[str] = []
+    for item in items:
+        lines.append("| " + " | ".join([
+            item.day or DASH,
+            f"{item.letter} ({item.work_spec})",
+            format_pace(item.work_pace_sec_per_km),
+            _integer(item.work_watts),
+            _integer(item.work_hr),
+            _number(item.work_ef, 2),
+            _signed(item.hr_drift_bpm),
+            _integer(item.hr_end_max),
+            _signed(item.power_fade_pct, 1, "%"),
+        ]) + " |")
+    return lines
 
 
 def _row_cells(row: ReportRow) -> list[str]:

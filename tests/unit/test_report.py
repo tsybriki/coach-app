@@ -231,7 +231,10 @@ def test_quality_feedback_in_row():
     assert "1-й: Свежо" in report
     assert "2-й: Раскрылся" in report
     assert "Ещё 1: Хватило" in report
-    assert "Тело: Тянет" in report
+    # «Тело» — в своей колонке таблицы, в «Ощущения / Работа» его нет:
+    # показывать одно и то же дважды не надо (ТЗ Кирилла, 04.12.2026).
+    assert "Тело: Тянет" not in report
+    assert "| -1 |" in report
 
 
 def test_feedback_absent_is_not_zero():

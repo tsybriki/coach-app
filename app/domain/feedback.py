@@ -35,6 +35,14 @@ from typing import Any
 
 from app.domain.entities import Workout
 from app.domain.enums import Sport
+from app.domain.workout_types import (
+    TYPE_EASY,
+    TYPE_INTERVAL,
+    TYPE_LONG,
+    TYPE_REPETITION,
+    TYPE_THRESHOLD,
+    workout_type_of,
+)
 
 __all__ = [
     "BODY_STATUS_VALUES",
@@ -143,17 +151,25 @@ def workout_kind_of(workout: Workout) -> str:
     `other` — всё остальное (велосипед, плавание, ОФП): для такой работы
     форма оценки не показывается вовсе.
 
-    Порядок признаков: сначала шаги (там видно, что за работа), потом
-    `kind` (имя вида). Шаги — точнее: у интервальной тренировки, собранной
-    из текста, `kind` = `composed`, а по шагам видно отрезки.
+    **Вид работы — по исправленному типу тренировки**
+    (`app/domain/workout_types.py`), а не по отдельным признакам зон.
+    ТЗ Кирилла (04.12.2026): «форма оценки при привязке должна брать
+    тот же исправленный тип». Раньше признаки считались отдельно от
+    типа, и получалось расхождение: в отчёте тренировка помечена E, а
+    форма спрашивала про ключевую работу. Импортированная лёгкая
+    пробежка (`intent: easy`) вообще не получала формы — у неё не было
+    ни зон, ни намерений качественной работы.
     """
     if workout.sport is not Sport.RUN:
         return KIND_OTHER
 
-    by_zone, by_intent = _step_quality_markers(workout)
-    if by_zone or by_intent:
+    workout_type = workout_type_of(workout)
+    if workout_type in (TYPE_THRESHOLD, TYPE_INTERVAL, TYPE_REPETITION):
         return KIND_QUALITY
+    if workout_type in (TYPE_EASY, TYPE_LONG):
+        return KIND_EASY
 
+    # Тип не определился (шагов нет или вид неясен): по `kind`.
     kind = (workout.kind or "").strip().lower()
     if kind in _KIND_QUALITY:
         return KIND_QUALITY

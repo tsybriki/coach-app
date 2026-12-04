@@ -36,14 +36,17 @@ from app.domain.entities import (
 )
 from app.domain.enums import CommandType, PlanStatus, Sport, WeekStatus
 from app.domain.feedback import feedback_for_workout, workout_kind_of
+from app.domain.key_work import key_work_row, power_by_lap
 from app.domain.methodology import pace_zone_rows
 from app.domain.metrics import estimate_ftp
 from app.domain.report import (
+    KeyWorkLine,
     ReportInput,
     build_report,
     build_rows,
     day_label,
     letter_for,
+    work_spec_of,
 )
 from app.ports.storage import (
     DuplicateExternalIdError,
@@ -265,6 +268,7 @@ def report(season_week: int,
         next_items = _next_week_items(next_week)
 
     next_macro = macro_by_week.get(next_number)
+    key_works = _key_work_lines(container, found, sessions)
     data = ReportInput(
         season_week=season_week,
         week_start=found.start,
@@ -278,6 +282,7 @@ def report(season_week: int,
         next_phase_id=next_macro.phase_id if next_macro else None,
         next_phase_number=_phase_number(plan, next_macro.phase_id if next_macro else None),
         next_week_exists=next_week is not None,
+        key_works=key_works,
     )
 
     text = build_report(
@@ -287,6 +292,47 @@ def report(season_week: int,
         fact_run_min=fact_run_min or None,
     )
     return ok(container, {"season_week": season_week, "markdown": text})
+
+
+def _key_work_lines(container: AppContainer, week: Week,
+                    sessions: list[ActualSession]) -> list[KeyWorkLine]:
+    """Ключевые работы недели — метрики строго по рабочим отрезкам.
+
+    Только выполненные тренировки типа T и I: по лёгкому бегу и
+    длинному рабочих отрезков нет, а по R отрезки короткие и в общую
+    картину не идут.
+    """
+    by_id = {s.id: s for s in sessions}
+    lines: list[Any] = []
+    for workout in week.workouts:
+        if workout.sport is not Sport.RUN or not workout.actual_id:
+            continue
+        session = by_id.get(workout.actual_id)
+        if session is None:
+            continue
+        letter = letter_for(workout)
+        if letter not in ("T", "I"):
+            continue
+        detail = container.detail_repo.detail(session.id)
+        if detail is None or not detail.splits:
+            continue
+        powers = power_by_lap(detail.splits, detail.series_power)
+        row = key_work_row(detail.splits, work_spec_of(workout), powers)
+        if row is None:
+            continue
+        lines.append(KeyWorkLine(
+            day=day_label((workout.objective or {}).get("day")),
+            letter=letter,
+            work_spec=row.work_spec,
+            work_pace_sec_per_km=row.work_pace_sec_per_km,
+            work_watts=row.work_watts,
+            work_hr=row.work_hr,
+            work_ef=row.work_ef,
+            hr_drift_bpm=row.hr_drift_bpm,
+            hr_end_max=row.hr_end_max,
+            power_fade_pct=row.power_fade_pct,
+        ))
+    return lines
 
 
 def _phase_number(plan: Any, phase_id: str | None) -> int | None:
@@ -322,26 +368,68 @@ def _next_week_items(week: Week) -> list[dict[str, Any]]:
 
 
 def _report_label(workout: Workout) -> str:
-    """Задание тренировки для плана — «8 км», «3×1600 м».
+    """Задание тренировки для плана — «8 км», «3×1600 м (отдых 1 мин)».
 
     Объём — из шагов тренировки: там же, где он и задан.
+
+    **Длина отрезка, а не «N отрезков»** (ТЗ Кирилла, 04.12.2026):
+    «3 отрезков» ничего не говорит о том, что именно делать, а «3×1600 м»
+    говорит. Отдых — в скобках, если он задан.
     """
     distance_km = 0.0
     reps = 0
+    rep_volume = 0.0
+    rep_volume_min = 0.0
+    rest_min = 0.0
+    rest_m = 0.0
     for step in workout.steps:
+        focus_value = step.focus_value or {}
+        is_rep = bool(focus_value.get("set_reps"))
         if step.target_type.value == "distance":
             distance_km += float(step.target_value)
-        focus_value = step.focus_value or {}
-        if focus_value.get("set_reps"):
+        if is_rep and step.role.value == "work" and not rep_volume and not rep_volume_min:
+            # Первый рабочий шаг сета — сама работа: по нему объём
+            # отрезка. Не по номеру блока: номер есть не всегда, а
+            # рабочий шаг в сете всегда один и тот же по объёму.
+            if step.target_type.value == "distance":
+                rep_volume = float(step.target_value)
+            else:
+                rep_volume_min = float(step.target_value)
+        if step.role.value == "rest":
+            # Отдых — по роли шага: он не обязан нести `set_reps`, а
+            # в плане сета он идёт отдельным шагом.
+            if step.target_type.value == "time":
+                rest_min = max(rest_min, float(step.target_value))
+            else:
+                rest_m = max(rest_m, float(step.target_value))
+        if is_rep:
             reps = int(focus_value["set_reps"])
     if reps:
-        return f"{reps} отрезков"
+        if rep_volume:
+            label = f"{reps}×{int(round(rep_volume))} м"
+        elif rep_volume_min:
+            label = f"{reps}×{int(round(rep_volume_min))} мин"
+        else:
+            label = f"{reps} отрезков"
+        if rest_min:
+            label += f" (отдых {_minutes_label(rest_min)})"
+        elif rest_m:
+            label += f" (отдых {int(round(rest_m))} м)"
+        return label
     if distance_km >= 1000:
         return f"{distance_km / 1000:.0f} км"
     if distance_km > 0:
         return f"{distance_km:.0f} м"
     objective = workout.objective or {}
     return str(objective.get("name") or workout.kind or "")
+
+
+def _minutes_label(minutes: float) -> str:
+    """Минуты — «1 мин», «2 мин», «1.5 мин»."""
+    value = round(minutes, 1)
+    if value == int(value):
+        return f"{int(value)} мин"
+    return f"{value:g} мин"
 
 
 @router.get("/actual/{season_week}")
