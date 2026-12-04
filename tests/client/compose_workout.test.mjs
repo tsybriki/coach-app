@@ -102,6 +102,41 @@ function click(element) {
   }));
 }
 
+/* Открыть меню действий недели (без перехода в подэкран). */
+async function openWeekMenu() {
+  const menuButton = document.querySelector('#week-menu');
+  assert.ok(menuButton, 'нет кнопки меню действий недели');
+  menuButton.dispatchEvent(new global.window.MouseEvent('click', {
+    bubbles: true, cancelable: true,
+  }));
+  await waitFor(() => {
+    const layer = document.getElementById('menuLayer');
+    return layer && !layer.classList.contains('hidden');
+  });
+}
+
+/* Открыть экран «Предложить тренировку» из меню действий недели.
+ *
+ * Кнопки планирования уехали в меню (ТЗ Кирилла, 04.12.2026): отдельная
+ * плашка с кнопками перебивала карточку фокуса.
+ */
+async function openCompose() {
+  const menuButton = document.querySelector('#week-menu');
+  assert.ok(menuButton, 'нет кнопки меню действий недели');
+  menuButton.dispatchEvent(new global.window.MouseEvent('click', {
+    bubbles: true, cancelable: true,
+  }));
+  await waitFor(() => {
+    const layer = document.getElementById('menuLayer');
+    return layer && !layer.classList.contains('hidden');
+  });
+  const item = document.querySelector('[data-menu-item="compose-workout"]');
+  assert.ok(item, 'в меню нет «Предложить тренировку»');
+  click(item);
+  await waitFor(() => document.querySelector('#compose-text'));
+}
+
+
 async function loadApp({week, onCommand, onCompose, composeResult} = {}) {
   setupDom();
   globalThis.__fixture = {
@@ -148,25 +183,28 @@ beforeEach(() => {
 
 /* ------------------------------------------------------------------ тесты */
 
-test('у неактивной недели есть кнопка «Предложить тренировку»', async () => {
+test('у неактивной недели в меню есть «Предложить тренировку»', async () => {
   await loadApp();
+  await openWeekMenu();
 
-  assert.ok(document.querySelector('#compose-open'),
-    'нет кнопки предложения тренировки');
+  assert.ok(document.querySelector('[data-menu-item="compose-workout"]'),
+    'в меню нет пункта «Предложить тренировку»');
 });
 
-test('в активной неделе кнопки предложения нет', async () => {
+test('в активной неделе в меню нет пункта предложения', async () => {
   await loadApp({week: makeWeek('active')});
+  await openWeekMenu();
 
-  assert.ok(!document.querySelector('#compose-open'),
-    'в активной неделе кнопка предложения не нужна');
+  assert.ok(!document.querySelector('[data-menu-item="compose-workout"]'),
+    'в активной неделе предложение не нужно');
 });
 
-test('если разбор недоступен, кнопки нет', async () => {
+test('если разбор недоступен, пункта нет', async () => {
   await loadApp({week: makeWeek('proposed', {compose_available: false})});
+  await openWeekMenu();
 
-  assert.ok(!document.querySelector('#compose-open'),
-    'без ключа модели кнопку показывать нельзя');
+  assert.ok(!document.querySelector('[data-menu-item="compose-workout"]'),
+    'без ключа модели пункт показывать нельзя');
 });
 
 test('в ещё не спланированной неделе кнопка тоже есть', async () => {
@@ -182,7 +220,7 @@ test('в ещё не спланированной неделе кнопка то
 test('кнопка открывает поле ввода текста', async () => {
   await loadApp();
 
-  click(document.querySelector('#compose-open'));
+  await openCompose();
 
   assert.ok(document.querySelector('#compose-text'),
     'нет поля ввода пожеланий');
@@ -193,7 +231,7 @@ test('кнопка открывает поле ввода текста', async (
 test('пример пожелания подставляется в поле', async () => {
   await loadApp();
 
-  click(document.querySelector('#compose-open'));
+  await openCompose();
   click(document.querySelector('[data-compose-example]'));
 
   const field = document.querySelector('#compose-text');
@@ -203,7 +241,7 @@ test('пример пожелания подставляется в поле', a
 test('разбор показывает структуру шагов и «что я додумал»', async () => {
   await loadApp();
 
-  click(document.querySelector('#compose-open'));
+  await openCompose();
   document.querySelector('#compose-text').value = '12 км, фартлек';
   click(document.querySelector('#compose-run'));
   await waitFor(() => document.querySelector('#compose-add'));
@@ -226,7 +264,7 @@ test('добавление в неделю шлёт команду с намер
     },
   });
 
-  click(document.querySelector('#compose-open'));
+  await openCompose();
   document.querySelector('#compose-text').value = '12 км, фартлек';
   click(document.querySelector('#compose-run'));
   await waitFor(() => document.querySelector('#compose-add'));
@@ -277,7 +315,7 @@ test('повторы и отдых доживают до команды', async 
     },
   });
 
-  click(document.querySelector('#compose-open'));
+  await openCompose();
   document.querySelector('#compose-text').value = '6 по 200 через 200';
   click(document.querySelector('#compose-run'));
   await waitFor(() => document.querySelector('#compose-add'));
@@ -334,7 +372,7 @@ test('разбор показывает набор одной строкой, а
   };
   await loadApp({composeResult});
 
-  click(document.querySelector('#compose-open'));
+  await openCompose();
   document.querySelector('#compose-text').value = '6 по 200 через 200 и 5 по 400';
   click(document.querySelector('#compose-run'));
   await waitFor(() => document.querySelector('#compose-add'));
@@ -352,15 +390,19 @@ test('после добавления возвращаемся к неделе',
     onCommand: () => Promise.resolve({version: 43, data: {status: 'applied'}}),
   });
 
-  click(document.querySelector('#compose-open'));
+  await openCompose();
   document.querySelector('#compose-text').value = '12 км, фартлек';
   click(document.querySelector('#compose-run'));
   await waitFor(() => document.querySelector('#compose-add'));
   click(document.querySelector('#compose-add'));
-  await waitFor(() => document.querySelector('#compose-open'));
+  await waitFor(() => !document.querySelector('#compose-text'));
 
-  assert.ok(document.querySelector('#compose-open'),
+  /* Вернулись к неделе: экран предложения закрыт, меню действий на месте. */
+  assert.ok(!document.querySelector('#compose-text'),
     'не вернулись к неделе после добавления');
+  await waitFor(() => document.querySelector('#week-menu'));
+  assert.ok(document.querySelector('#week-menu'),
+    'меню действий недели пропало');
 });
 
 test('пустой текст — понятная ошибка, без запроса к модели', async () => {
@@ -372,7 +414,7 @@ test('пустой текст — понятная ошибка, без запр
     },
   });
 
-  click(document.querySelector('#compose-open'));
+  await openCompose();
   document.querySelector('#compose-text').value = '   ';
   click(document.querySelector('#compose-run'));
   await waitFor(() => document.querySelector('#compose-error'));
@@ -387,7 +429,7 @@ test('ошибка разбора показывается пользовате�
     onCompose: () => Promise.reject(new Error('модель недоступна')),
   });
 
-  click(document.querySelector('#compose-open'));
+  await openCompose();
   document.querySelector('#compose-text').value = '12 км';
   click(document.querySelector('#compose-run'));
   await waitFor(() => document.querySelector('#compose-error'));

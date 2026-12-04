@@ -152,12 +152,16 @@ beforeEach(() => {
   globalThis.__fixture = undefined;
 });
 
-test('предложенная неделя: есть «Активировать», закрыть ещё нельзя', async () => {
+test('предложенная неделя: в меню есть «Активировать», закрыть ещё нельзя', async () => {
   await loadApp({week: makeWeek('proposed')});
+  await openMenu();
 
-  assert.ok(document.querySelector('#activate'), 'нет кнопки «Активировать неделю»');
-  assert.ok(document.querySelector('#propose'), 'нет кнопки «Предложить заново»');
-  assert.ok(!document.querySelector('#close'), 'у proposed-недели не должно быть «Закрыть»');
+  assert.ok(document.querySelector('[data-menu-item="activate-week"]'),
+    'в меню нет «Активировать неделю»');
+  assert.ok(document.querySelector('[data-menu-item="propose-again"]'),
+    'в меню нет «Предложить заново»');
+  assert.ok(!document.querySelector('[data-menu-item="close"]'),
+    'у proposed-недели не должно быть «Закрыть»');
 });
 
 test('активная неделя: в меню есть «Закрыть неделю»', async () => {
@@ -166,7 +170,8 @@ test('активная неделя: в меню есть «Закрыть не�
 
   assert.ok(document.querySelector('[data-menu-item="close"]'),
     'в меню нет «Закрыть неделю»');
-  assert.ok(!document.querySelector('#activate'), 'активную неделю активировать нельзя');
+  assert.ok(!document.querySelector('[data-menu-item="activate-week"]'),
+    'активную неделю активировать нельзя');
 });
 
 /* Закрытие — в меню действий недели: действие необратимое, и
@@ -221,8 +226,10 @@ test('графики прогресса в карточке фокуса', async
 test('закрытая неделя: плашки статуса нет, статус в заголовке', async () => {
   await loadApp({week: makeWeek('closed')});
 
-  assert.ok(!document.querySelector('#close'), 'закрытую неделю закрывать нельзя');
-  assert.ok(!document.querySelector('#activate'), 'закрытую неделю активировать нельзя');
+  assert.ok(!document.querySelector('[data-menu-item="close"]'),
+    'закрытую неделю закрывать нельзя');
+  assert.ok(!document.querySelector('[data-menu-item="activate-week"]'),
+    'закрытую неделю активировать нельзя');
 
   /* Плашки со статусом на экране больше нет: статус живёт в
    * заголовке, цветным словом. */
@@ -295,7 +302,8 @@ test('нажатие «Активировать» отправляет кома�
     },
   });
 
-  click(document.querySelector('#activate'));
+  await openMenu();
+  click(document.querySelector('[data-menu-item="activate-week"]'));
   await waitFor(() => sent.length > 0);
 
   assert.equal(sent[0].type, 'activate_week');
@@ -313,7 +321,8 @@ test('нажатие «Предложить заново» отправляет 
     },
   });
 
-  click(document.querySelector('#propose'));
+  await openMenu();
+  click(document.querySelector('[data-menu-item="propose-again"]'));
   await waitFor(() => sent.length > 0);
 
   assert.equal(sent[0].type, 'propose_week');
@@ -396,16 +405,19 @@ test('пока идёт команда, кнопки заблокированы 
     onCommand: () => gate.then(() => ({version: 43, data: {status: 'applied'}})),
   });
 
-  click(document.querySelector('#activate'));
-  await waitFor(() => document.querySelector('#activate')?.disabled === true);
+  await openMenu();
+  click(document.querySelector('[data-menu-item="activate-week"]'));
+  await waitFor(() => document.querySelector('#msg'));
 
-  const activate = document.querySelector('#activate');
-  assert.ok(activate.disabled, 'кнопка не заблокирована во время команды');
+  /* Пока идёт команда, меню закрыто, а плашка не гаснет: человек
+   * должен видеть, что происходит. */
   const msg = document.querySelector('#msg');
   assert.ok(msg, 'нет плашки о выполняемой команде');
   assert.match(msg.textContent, /Активирую/);
 
   release();
-  await waitFor(() => document.querySelector('#activate') === null
-    || document.querySelector('#activate').disabled === false);
+  await waitFor(() => {
+    const layer = document.getElementById('menuLayer');
+    return layer && layer.classList.contains('hidden');
+  });
 });

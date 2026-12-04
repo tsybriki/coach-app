@@ -208,26 +208,51 @@ beforeEach(() => {
   globalThis.__fixture = undefined;
 });
 
+/* Открыть меню действий недели. */
+async function openWeekMenu() {
+  const menuButton = document.querySelector('#week-menu');
+  assert.ok(menuButton, 'нет кнопки меню действий недели');
+  menuButton.dispatchEvent(new global.window.MouseEvent('click', {
+    bubbles: true, cancelable: true,
+  }));
+  await waitFor(() => {
+    const layer = document.getElementById('menuLayer');
+    return layer && !layer.classList.contains('hidden');
+  });
+}
+
+/* Открыть экран импорта из меню действий недели. */
+async function openImport() {
+  await openWeekMenu();
+  const item = document.querySelector('[data-menu-item="import-workouts"]');
+  assert.ok(item, 'в меню нет «Импорт тренировок»');
+  click(item);
+  await waitFor(() => document.querySelector('#import-text'));
+}
+
 /* ------------------------------------------------------------------ тесты */
 
-test('у неактивной недели есть кнопка импорта', async () => {
+test('у неактивной недели в меню есть импорт', async () => {
   await loadApp();
+  await openWeekMenu();
 
-  assert.ok(document.querySelector('#import-open'),
-    'нет кнопки импорта тренировок');
+  assert.ok(document.querySelector('[data-menu-item="import-workouts"]'),
+    'в меню нет пункта «Импорт тренировок»');
 });
 
-test('в активной неделе кнопки импорта нет', async () => {
+test('в активной неделе в меню нет импорта', async () => {
   await loadApp({week: makeWeek('active')});
+  await openWeekMenu();
 
-  assert.ok(!document.querySelector('#import-open'),
+  assert.ok(!document.querySelector('[data-menu-item="import-workouts"]'),
     'в активной неделе импорт недоступен');
 });
 
-test('в закрытой неделе кнопки импорта нет', async () => {
+test('в закрытой неделе в меню нет импорта', async () => {
   await loadApp({week: makeWeek('closed')});
+  await openWeekMenu();
 
-  assert.ok(!document.querySelector('#import-open'),
+  assert.ok(!document.querySelector('[data-menu-item="import-workouts"]'),
     'в закрытой неделе импорт недоступен');
 });
 
@@ -241,7 +266,7 @@ test('в ещё не спланированной неделе кнопка ес
 test('кнопка открывает поле для JSON', async () => {
   await loadApp();
 
-  click(document.querySelector('#import-open'));
+  await openImport();
 
   assert.ok(document.querySelector('#import-text'),
     'нет поля ввода JSON');
@@ -252,7 +277,7 @@ test('кнопка открывает поле для JSON', async () => {
 test('распознавание показывает разобранные тренировки', async () => {
   await loadApp({importResult: IMPORT_RESULT});
 
-  click(document.querySelector('#import-open'));
+  await openImport();
   document.querySelector('#import-text').value = IMPORT_JSON;
   click(document.querySelector('#import-run'));
   await waitFor(() => document.querySelector('#import-add'));
@@ -274,7 +299,7 @@ test('ошибка разбора показывается и ничего не 
     ),
   });
 
-  click(document.querySelector('#import-open'));
+  await openImport();
   document.querySelector('#import-text').value = 'мусор';
   click(document.querySelector('#import-run'));
   await waitFor(() => document.querySelector('#import-error'));
@@ -294,7 +319,7 @@ test('добавление шлёт команду импорта', async () => 
     },
   });
 
-  click(document.querySelector('#import-open'));
+  await openImport();
   document.querySelector('#import-text').value = IMPORT_JSON;
   click(document.querySelector('#import-run'));
   await waitFor(() => document.querySelector('#import-add'));
@@ -320,7 +345,7 @@ test('команда не несёт привязок: разбор делает
     },
   });
 
-  click(document.querySelector('#import-open'));
+  await openImport();
   document.querySelector('#import-text').value = IMPORT_JSON;
   click(document.querySelector('#import-run'));
   await waitFor(() => document.querySelector('#import-add'));
@@ -345,7 +370,7 @@ test('после добавления возвращаемся на неделю
     },
   });
 
-  click(document.querySelector('#import-open'));
+  await openImport();
   document.querySelector('#import-text').value = IMPORT_JSON;
   click(document.querySelector('#import-run'));
   await waitFor(() => document.querySelector('#import-add'));
@@ -396,7 +421,7 @@ test('вставляется несколько тренировок за раз
     },
   });
 
-  click(document.querySelector('#import-open'));
+  await openImport();
   document.querySelector('#import-text').value = IMPORT_BATCH_JSON;
   click(document.querySelector('#import-run'));
   await waitFor(() => document.querySelector('#import-add'));

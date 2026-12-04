@@ -882,6 +882,19 @@ h3 {
   color: var(--warn);
 }
 
+/* Недоступный пункт: действие закрыто правилом (например, активация
+ * ждёт закрытия предыдущей недели). Пункт остаётся видимым и
+ * объясняет причину — спрятать его значило бы не сказать, чего ждать. */
+.menu-item:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.menu-item:disabled:hover,
+.menu-item:disabled:active {
+  background: transparent;
+}
+
 /* «Закрыть меню» — последним, отделён: это не действие с неделей. */
 .menu-close {
   margin-top: 4px;

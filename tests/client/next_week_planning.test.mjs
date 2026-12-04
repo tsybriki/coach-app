@@ -270,11 +270,15 @@ test('кнопка активации заблокирована, пока пр�
       currentWeek: 3,
     });
 
-    const activate = document.querySelector('#activate');
-    assert.ok(activate, 'нет кнопки активации');
+    await openMenu();
+
+    const activate = document.querySelector('[data-menu-item="activate-week"]');
+    assert.ok(activate, 'в меню нет пункта активации');
     assert.ok(activate.disabled, 'активация должна быть недоступна');
-    const text = document.getElementById('picker').textContent;
-    assert.match(text, /W3/, 'не сказано, после закрытия какой недели');
+    /* Сказано, после закрытия какой недели: пункт виден и объясняет,
+     * а не просто недоступен. */
+    assert.match(activate.textContent, /W3/,
+      'не сказано, после закрытия какой недели');
   });
 
 test('после закрытия предыдущей активация доступна', async () => {
@@ -283,8 +287,10 @@ test('после закрытия предыдущей активация дос
     currentWeek: 3,
   });
 
-  const activate = document.querySelector('#activate');
-  assert.ok(activate, 'нет кнопки активации');
+  await openMenu();
+
+  const activate = document.querySelector('[data-menu-item="activate-week"]');
+  assert.ok(activate, 'в меню нет пункта активации');
   assert.ok(!activate.disabled, 'активация должна быть доступна');
 });
 

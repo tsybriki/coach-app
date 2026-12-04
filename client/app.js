@@ -655,7 +655,6 @@ function screenWeek() {
   return `${messageBlock()}
     <div class="week-summary">
       ${focusCard(week)}
-      ${weekActions(week)}
     </div>
     <div class="week-trainings scrolls">
       <h2 class="slots-header">Тренировки · ${placedCount} из ${total}</h2>
@@ -748,6 +747,61 @@ async function planNextWeek() {
   return;
 }
 
+/* Экран ввода пожеланий — тренировка из текста.
+ *
+ * Подэкран недели, у него **своя запись истории**: иначе свайп-назад
+ * с него уходит за пределы приложения.
+ *
+ * Если открываем из тренировки, её запись убирается на месте
+ * (`replaceState`), а не через `history.back()`: back здесь
+ * асинхронный, и следующий pushState попал бы в другую запись —
+ * история бы перепуталась.
+ */
+function openComposeScreen() {
+  state.screen = 'compose';
+  state.compose = null;
+  state.composeError = null;
+  state.composeText = '';
+  try {
+    history.replaceState({page: 'week'}, '', ' ');
+  } catch (error) { /* история недоступна */ }
+  try {
+    history.pushState({page: 'week', screen: 'compose'}, '', ' ');
+  } catch (error) { /* история недоступна */ }
+  cardWrap.classList.add('hidden');
+  detailWrap.classList.add('hidden');
+  picker.classList.remove('hidden');
+  renderScreen();
+  bar.innerHTML = chromeBar();
+  renderNav();
+  if (window.scrollY > 0) window.scrollTo(0, 0);
+}
+
+/* Экран импорта тренировок из JSON.
+ *
+ * Подэкран недели, у него **своя запись истории**: иначе свайп-назад
+ * с него уходит за пределы приложения.
+ */
+function openImportScreen() {
+  state.screen = 'import';
+  state.importResult = null;
+  state.importError = null;
+  state.importText = '';
+  try {
+    history.replaceState({page: 'week'}, '', ' ');
+  } catch (error) { /* история недоступна */ }
+  try {
+    history.pushState({page: 'week', screen: 'import'}, '', ' ');
+  } catch (error) { /* история недоступна */ }
+  cardWrap.classList.add('hidden');
+  detailWrap.classList.add('hidden');
+  picker.classList.remove('hidden');
+  renderScreen();
+  bar.innerHTML = chromeBar();
+  renderNav();
+  if (window.scrollY > 0) window.scrollTo(0, 0);
+}
+
 function focusCard(week) {
   const focus = week.focus || '';
   const status = week.status || 'proposed';
@@ -801,6 +855,56 @@ function weekMenuItems(week) {
     }
   }
 
+  /* Планирование недели — предложенная неделя ещё редактируется.
+   *
+   * Кнопки этой плашки уехали в меню: отдельная плашка с кнопками
+   * перебивала карточку фокуса и занимала место, которое ничего не
+   * рассказывало (ТЗ Кирилла, 04.12.2026).
+   */
+  if (status === 'proposed') {
+    if (state.composeAvailable !== false) {
+      items.push({
+        id: 'compose-workout',
+        label: 'Предложить тренировку',
+        note: 'Описать тренировку словами',
+      });
+    }
+    items.push({
+      id: 'import-workouts',
+      label: 'Импорт тренировок',
+      note: 'Вставить несколько тренировок из JSON',
+    });
+    items.push({
+      id: 'propose-again',
+      label: 'Предложить заново',
+      note: 'Пересобрать неделю по правилам',
+      command: 'propose_week',
+      pending: 'Предлагаю неделю заново…',
+      done: 'Неделя предложена заново',
+    });
+
+    /* Активация — только после закрытия предыдущей недели (I45).
+     *
+     * Пока предыдущая неделя не закрыта, активировать нельзя: неделя
+     * ждёт очереди. Пункт остаётся **видимым** и объясняет, почему
+     * нажать нельзя: спрятать его — значит не сказать, чего ждать.
+     */
+    const blockedBy = week.activate_blocked_by;
+    const canActivate = week.can_activate !== false && !blockedBy;
+    items.push({
+      id: 'activate-week',
+      label: 'Активировать неделю',
+      note: blockedBy
+        ? `После закрытия недели ${blockedBy}`
+        : (canActivate ? 'План утверждён — неделя начинается'
+          : 'Активация закрыта правилом'),
+      command: canActivate ? 'activate_week' : null,
+      pending: 'Активирую неделю…',
+      done: 'Неделя активна',
+      disabled: !canActivate,
+    });
+  }
+
   /* Перепланировать остаток — действие для недели в процессе.
    *
    * Тренировки без факта возвращаются в план, неделя — в `proposed`,
@@ -844,6 +948,7 @@ function openWeekMenu(week) {
     ${items.map((item) => `
       <button class="menu-item${item.danger ? ' danger' : ''}"
           data-menu-item="${escapeHtml(item.id)}"
+          ${item.disabled ? 'disabled aria-disabled="true"' : ''}
           ${item.command ? `data-week-command="${escapeHtml(item.command)}"
           data-week-pending="${escapeHtml(item.pending || '')}"
           data-week-done="${escapeHtml(item.done || '')}"` : ''}>
@@ -1118,74 +1223,6 @@ function screenWeekMissing() {
 }
 
 /* Действия недели.
- *
- * Жизненный цикл: proposed → active → closed. Каждый переход — команда
- * пользователя, ничего не инициируется само (I19). У закрытой недели
- * действий нет: она не меняется (I23).
- *
- * Плашки со статусом («Неделя активна · 9 тренировок · 0 сессий в
- * факте») больше нет: статус живёт в заголовке — цветным словом, а
- * счётчики тренировок и факта и так видны на экране. Карточка осталась
- * только у предложенной недели: там есть что делать — предложить
- * тренировку, пересобрать план, активировать.
- */
-function weekActions(week) {
-  const status = week.status || 'proposed';
-
-  if (status !== 'proposed') {
-    // Активная и закрытая неделя: отдельного блока действий у них нет.
-    return '';
-  }
-
-  const label = WEEK_STATUS[status] || status;
-
-  // proposed: неделю можно пересобрать, оживить или дополнить тренировкой.
-  //
-  // Активация — только после закрытия предыдущей недели (I45). Пока
-  // предыдущая неделя не закрыта, активировать нельзя: неделя ждёт очереди.
-  // Правило решает сервер, клиент только показывает его ответ.
-  const blockedBy = week.activate_blocked_by;
-  const canActivate = week.can_activate !== false && !blockedBy;
-  const disabled = state.busy ? ' disabled' : '';
-  // Кнопка активации заблокирована и во время команды, и пока активация закрыта
-  // правилом: активировать нельзя, пока предыдущая неделя не закрыта.
-  const activateAttr = (state.busy || !canActivate) ? ' disabled' : '';
-  const blockedNote = blockedBy
-    ? `<p class="lead">Активация — после закрытия недели ${escapeHtml(blockedBy)}</p>`
-    : '';
-  /* Кнопка «Предложить тренировку» — только пока неделя не активна.
-   *
-   * В активной неделе план уже исполняется: добавлять тренировки и
-   * удалять их — значит менять то, что уже начали делать. В proposed
-   * неделе план ещё можно переделать — это и есть время предлагать и
-   * убирать лишнее.
-   */
-  const composeBtn = state.composeAvailable === false
-    ? ''
-    : `<button class="action secondary" id="compose-open">Предложить тренировку</button>`;
-  /* Импорт тренировок из JSON — только пока неделя не активна.
-   *
-   * В активной неделе план исполняется: добавлять в него тренировки —
-   * значит менять то, что уже начали делать. В proposed-неделе план
-   * ещё можно переделать — это и есть время импортировать.
-   */
-  const importBtn = `<button class="action secondary" id="import-open">Импорт тренировок</button>`;
-  return `<div class="card"><div class="chead">Неделя ${escapeHtml(label)}</div>
-    <p class="lead">${(week.workouts || []).length} тренировок · `
-    + `${state.actual.length} сессий в факте</p>
-    ${blockedNote}
-    ${composeBtn}
-    ${importBtn}
-    <div class="action-row">
-      <button class="action" id="propose"${disabled} data-week-command="propose_week"
-        data-week-pending="Предлагаю неделю заново…"
-        data-week-done="Неделя предложена заново">Предложить заново</button>
-      <button class="action primary" id="activate"${activateAttr}
-        data-week-command="activate_week" data-week-pending="Активирую неделю…"
-        data-week-done="Неделя активна">Активировать неделю</button>
-    </div></div>`;
-}
-
 /* Факт против плана: «N из M».
  *
  * Три величины недели — часы, сессии, километраж — и полоска выполнения
@@ -3398,6 +3435,19 @@ document.addEventListener('click', async (event) => {
       await planNextWeek();
       return;
     }
+    /* Подэкраны планирования — из меню.
+     *
+     * Меню закрывается перед переходом: подэкран занимает весь экран,
+     * а открытое поверх него меню было бы мусором.
+     */
+    if (itemId === 'compose-workout') {
+      openComposeScreen();
+      return;
+    }
+    if (itemId === 'import-workouts') {
+      openImportScreen();
+      return;
+    }
     /* Команды недели (перепланировать, закрыть) — обычный путь:
      * те же атрибуты `data-week-command`, что и у кнопок. */
     const command = menuItem.closest('[data-week-command]')
@@ -3500,23 +3550,7 @@ document.addEventListener('click', async (event) => {
    * свайп-назад с него не должен выкидывать из приложения.
    */
   if (closest('#import-open')) {
-    state.screen = 'import';
-    state.importResult = null;
-    state.importError = null;
-    state.importText = '';
-    try {
-      history.replaceState({page: 'week'}, '', ' ');
-    } catch (error) { /* история недоступна */ }
-    try {
-      history.pushState({page: 'week', screen: 'import'}, '', ' ');
-    } catch (error) { /* история недоступна */ }
-    cardWrap.classList.add('hidden');
-    detailWrap.classList.add('hidden');
-    picker.classList.remove('hidden');
-    renderScreen();
-    bar.innerHTML = chromeBar();
-    renderNav();
-    if (window.scrollY > 0) window.scrollTo(0, 0);
+    openImportScreen();
     return;
   }
 
@@ -3588,31 +3622,7 @@ document.addEventListener('click', async (event) => {
   }
 
   if (closest('#compose-open')) {
-    state.screen = 'compose';
-    state.compose = null;
-    state.composeError = null;
-    state.composeText = '';
-    /* Экран ввода пожеланий — подэкран недели, у него **своя запись
-     * истории**: иначе свайп-назад с него уходит за пределы приложения.
-     *
-     * Если открываем из тренировки, её запись убирается на месте
-     * (`replaceState`), а не через `history.back()`: back здесь
-     * асинхронный, и следующий pushState попал бы в другую запись —
-     * история бы перепуталась.
-     */
-    try {
-      history.replaceState({page: 'week'}, '', ' ');
-    } catch (error) { /* история недоступна */ }
-    try {
-      history.pushState({page: 'week', screen: 'compose'}, '', ' ');
-    } catch (error) { /* история недоступна */ }
-    cardWrap.classList.add('hidden');
-    detailWrap.classList.add('hidden');
-    picker.classList.remove('hidden');
-    renderScreen();
-    bar.innerHTML = chromeBar();
-    renderNav();
-    if (window.scrollY > 0) window.scrollTo(0, 0);
+    openComposeScreen();
     return;
   }
 

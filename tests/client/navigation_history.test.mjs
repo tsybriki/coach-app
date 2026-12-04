@@ -171,6 +171,23 @@ beforeEach(() => {
 
 /* ------------------------------------------------------------------ тесты */
 
+/* Открыть экран «Предложить тренировку» из меню действий недели. */
+async function openCompose() {
+  const menuButton = document.querySelector('#week-menu');
+  assert.ok(menuButton, 'нет кнопки меню действий недели');
+  menuButton.dispatchEvent(new global.window.MouseEvent('click', {
+    bubbles: true, cancelable: true,
+  }));
+  await waitFor(() => {
+    const layer = document.getElementById('menuLayer');
+    return layer && !layer.classList.contains('hidden');
+  });
+  const item = document.querySelector('[data-menu-item="compose-workout"]');
+  assert.ok(item, 'в меню нет «Предложить тренировку»');
+  click(item);
+  await waitFor(() => document.getElementById('compose-text'));
+}
+
 test('стартовая запись истории есть: свайп-назад не выбросит из приложения', async () => {
   /* Главное: у приложения должна быть своя запись истории. Без неё
    * первый же свайп уходит на предыдущую страницу — то есть выбрасывает
@@ -239,8 +256,9 @@ test('compose из тренировки: свайп возвращает к сп
   click(document.querySelector('.slot'));
   await waitFor(() => document.getElementById('cardHost').textContent.trim());
 
-  click(document.querySelector('#compose-open'));
-  await waitFor(() => document.getElementById('compose-text'));
+  /* Открытие экрана пожеланий: у него **своя запись истории**, иначе
+   * свайп с него ушёл бы за пределы приложения. */
+  await openCompose();
   assert.equal(screenState().level, 'compose', 'экран предложения не открылся');
 
   await swipeBack();
@@ -255,8 +273,7 @@ test('свайп-назад из экрана «Предложить трени�
    * истории: иначе свайп с него уходит за пределы приложения. */
   await loadApp();
 
-  click(document.querySelector('#compose-open'));
-  await waitFor(() => document.getElementById('compose-text'));
+  await openCompose();
   assert.equal(screenState().level, 'compose', 'экран предложения не открылся');
 
   await swipeBack();
@@ -504,8 +521,7 @@ test('свайп за пределы приложения не выбрасыв�
 test('кнопка «←» из экрана предложения возвращает к неделе', async () => {
   await loadApp();
 
-  click(document.querySelector('#compose-open'));
-  await waitFor(() => document.getElementById('compose-text'));
+  await openCompose();
 
   click(document.getElementById('backBtn'));
   await waitFor(() => document.getElementById('compose-text') === null
