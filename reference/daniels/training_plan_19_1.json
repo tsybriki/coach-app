@@ -450,15 +450,7 @@
      },
      {
       "body": "4x(200m@R + 200m@E) + 2x(400m@R + 400m@E) + 1x800m@R + 800m@E + 2x(400m@R + 400m@E) + 4x(200m@R + 200m@E)",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": 800.0,
-        "minutes": null,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "R",
       "label": "Работа в повторном темпе",
       "sets": [
@@ -505,7 +497,7 @@
         ]
        },
        {
-        "label": "1×(800м Пв)",
+        "label": "1×(800м Пв + 800м Л)",
         "reps_max": 1,
         "reps_min": 1,
         "segments": [
@@ -515,6 +507,13 @@
           "minutes": null,
           "seconds": null,
           "zone": "R"
+         },
+         {
+          "alternatives": [],
+          "distance_m": 800.0,
+          "minutes": null,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        },
@@ -596,20 +595,12 @@
     "sessions": [
      {
       "body": "3x(3200m@T~10-12min@T) + 2min@E",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 2.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "T",
       "label": "Работа в пороговом темпе",
       "sets": [
        {
-        "label": "3×(3200м П)",
+        "label": "3×(3200м П + 2мин Л)",
         "reps_max": 3,
         "reps_min": 3,
         "segments": [
@@ -619,6 +610,13 @@
           "minutes": 10.0,
           "seconds": null,
           "zone": "T"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 2.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        }
@@ -626,20 +624,12 @@
      },
      {
       "body": "5-6x(3min@I il 800m@I il 1000m@I il 1200m@I) + 3min@E",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 3.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "I",
       "label": "Работа в интервальном темпе",
       "sets": [
        {
-        "label": "5-6×(3мин И)",
+        "label": "5-6×(3мин И + 3мин Л)",
         "reps_max": 6,
         "reps_min": 5,
         "segments": [
@@ -668,6 +658,13 @@
           "minutes": 3.0,
           "seconds": null,
           "zone": "I"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 3.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        }
@@ -1088,20 +1085,12 @@
     "sessions": [
      {
       "body": "4-5x(5min@I il 1200m@I il 1600m@I) + 3-4min@E",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 3.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "I",
       "label": "Работа в интервальном темпе",
       "sets": [
        {
-        "label": "4-5×(5мин И)",
+        "label": "4-5×(5мин И + 3мин Л)",
         "reps_max": 5,
         "reps_min": 4,
         "segments": [
@@ -1124,6 +1113,13 @@
           "minutes": 5.0,
           "seconds": null,
           "zone": "I"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 3.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        }
@@ -1131,20 +1127,12 @@
      },
      {
       "body": "3x(1600m@T~10-12min@T) + 2min@E",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 2.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "T",
       "label": "Работа в пороговом темпе",
       "sets": [
        {
-        "label": "3×(1600м П)",
+        "label": "3×(1600м П + 2мин Л)",
         "reps_max": 3,
         "reps_min": 3,
         "segments": [
@@ -1154,6 +1142,13 @@
           "minutes": 10.0,
           "seconds": null,
           "zone": "T"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 2.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        }
@@ -1228,20 +1223,12 @@
     "sessions": [
      {
       "body": "4-5x(5min@I il 1200m@I il 1600m@I) + 3-4min@E",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 3.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "I",
       "label": "Работа в интервальном темпе",
       "sets": [
        {
-        "label": "4-5×(5мин И)",
+        "label": "4-5×(5мин И + 3мин Л)",
         "reps_max": 5,
         "reps_min": 4,
         "segments": [
@@ -1264,6 +1251,13 @@
           "minutes": 5.0,
           "seconds": null,
           "zone": "I"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 3.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        }
@@ -1360,20 +1354,12 @@
      },
      {
       "body": "3-5x(3200m@T~10min@T) + 2min@E",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 2.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "T",
       "label": "Работа в пороговом темпе",
       "sets": [
        {
-        "label": "3-5×(3200м П)",
+        "label": "3-5×(3200м П + 2мин Л)",
         "reps_max": 5,
         "reps_min": 3,
         "segments": [
@@ -1383,6 +1369,13 @@
           "minutes": 10.0,
           "seconds": null,
           "zone": "T"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 2.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        }
@@ -1485,27 +1478,12 @@
     "sessions": [
      {
       "body": "3x(1600m@I il 1200m@I) + 4min@E + 3x(1000m@I il 800m@I) + 2min@E",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 4.0,
-        "seconds": null,
-        "zone": "E"
-       },
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 2.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "I",
       "label": "Работа в интервальном темпе",
       "sets": [
        {
-        "label": "3×(1600м И)",
+        "label": "3×(1600м И + 4мин Л)",
         "reps_max": 3,
         "reps_min": 3,
         "segments": [
@@ -1522,11 +1500,18 @@
           "minutes": null,
           "seconds": null,
           "zone": "I"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 4.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        },
        {
-        "label": "3×(1000м И)",
+        "label": "3×(1000м И + 2мин Л)",
         "reps_max": 3,
         "reps_min": 3,
         "segments": [
@@ -1543,6 +1528,13 @@
           "minutes": null,
           "seconds": null,
           "zone": "I"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 2.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        }
@@ -1600,15 +1592,7 @@
      },
      {
       "body": "4x(200m@R + 200m@E) + 2x(400m@R + 400m@E) + 1x800m@R + 800m@E + 2x(400m@R + 400m@E) + 4x(200m@R + 200m@E)",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": 800.0,
-        "minutes": null,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "R",
       "label": "Работа в повторном темпе",
       "sets": [
@@ -1655,7 +1639,7 @@
         ]
        },
        {
-        "label": "1×(800м Пв)",
+        "label": "1×(800м Пв + 800м Л)",
         "reps_max": 1,
         "reps_min": 1,
         "segments": [
@@ -1665,6 +1649,13 @@
           "minutes": null,
           "seconds": null,
           "zone": "R"
+         },
+         {
+          "alternatives": [],
+          "distance_m": 800.0,
+          "minutes": null,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        },
@@ -1731,20 +1722,12 @@
     "sessions": [
      {
       "body": "4-5x(5min@I il 1200m@I il 1600m@I) + 3-4min@E",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 3.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "I",
       "label": "Работа в интервальном темпе",
       "sets": [
        {
-        "label": "4-5×(5мин И)",
+        "label": "4-5×(5мин И + 3мин Л)",
         "reps_max": 5,
         "reps_min": 4,
         "segments": [
@@ -1767,6 +1750,13 @@
           "minutes": 5.0,
           "seconds": null,
           "zone": "I"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 3.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        }
@@ -1774,20 +1764,12 @@
      },
      {
       "body": "7-10x(1600m@T~5min@T) + 1min@E",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 1.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "T",
       "label": "Работа в пороговом темпе",
       "sets": [
        {
-        "label": "7-10×(1600м П)",
+        "label": "7-10×(1600м П + 1мин Л)",
         "reps_max": 10,
         "reps_min": 7,
         "segments": [
@@ -1797,6 +1779,13 @@
           "minutes": 5.0,
           "seconds": null,
           "zone": "T"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 1.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        }
@@ -1834,20 +1823,12 @@
     "sessions": [
      {
       "body": "4-5x(5min@I il 1200m@I il 1600m@I) + 3-4min@E",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 3.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "I",
       "label": "Работа в интервальном темпе",
       "sets": [
        {
-        "label": "4-5×(5мин И)",
+        "label": "4-5×(5мин И + 3мин Л)",
         "reps_max": 5,
         "reps_min": 4,
         "segments": [
@@ -1870,6 +1851,13 @@
           "minutes": 5.0,
           "seconds": null,
           "zone": "I"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 3.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        }
@@ -1989,20 +1977,12 @@
     "sessions": [
      {
       "body": "3x(3200m@T) + 2min@E",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 2.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "T",
       "label": "Работа в пороговом темпе",
       "sets": [
        {
-        "label": "3×(3200м П)",
+        "label": "3×(3200м П + 2мин Л)",
         "reps_max": 3,
         "reps_min": 3,
         "segments": [
@@ -2012,6 +1992,13 @@
           "minutes": null,
           "seconds": null,
           "zone": "T"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 2.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        }
@@ -2019,27 +2006,12 @@
      },
      {
       "body": "4x(1000-1600m@T) + 1min@E + 2x(1000m@I) + 3min@E + 4x(200m@R + 200m@E)",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 1.0,
-        "seconds": null,
-        "zone": "E"
-       },
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 3.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "T",
       "label": "Работа в пороговом темпе",
       "sets": [
        {
-        "label": "4×(1000м П)",
+        "label": "4×(1000м П + 1мин Л)",
         "reps_max": 4,
         "reps_min": 4,
         "segments": [
@@ -2049,11 +2021,18 @@
           "minutes": null,
           "seconds": null,
           "zone": "T"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 1.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        },
        {
-        "label": "2×(1000м И)",
+        "label": "2×(1000м И + 3мин Л)",
         "reps_max": 2,
         "reps_min": 2,
         "segments": [
@@ -2063,6 +2042,13 @@
           "minutes": null,
           "seconds": null,
           "zone": "I"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 3.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        },
@@ -2180,20 +2166,12 @@
     "sessions": [
      {
       "body": "3x(3200m@T) + 2min@E",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 2.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "T",
       "label": "Работа в пороговом темпе",
       "sets": [
        {
-        "label": "3×(3200м П)",
+        "label": "3×(3200м П + 2мин Л)",
         "reps_max": 3,
         "reps_min": 3,
         "segments": [
@@ -2203,6 +2181,13 @@
           "minutes": null,
           "seconds": null,
           "zone": "T"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 2.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        }
@@ -2210,20 +2195,12 @@
      },
      {
       "body": "6x(1600m@T) + 1min@E",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 1.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "T",
       "label": "Работа в пороговом темпе",
       "sets": [
        {
-        "label": "6×(1600м П)",
+        "label": "6×(1600м П + 1мин Л)",
         "reps_max": 6,
         "reps_min": 6,
         "segments": [
@@ -2233,6 +2210,13 @@
           "minutes": null,
           "seconds": null,
           "zone": "T"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 1.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        }
@@ -2324,27 +2308,12 @@
     "sessions": [
      {
       "body": "4x(1000-1600m@T) + 1min@E + 2x(1000m@I) + 3min@E + 4x(200m@R + 200m@E)",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 1.0,
-        "seconds": null,
-        "zone": "E"
-       },
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 3.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "T",
       "label": "Работа в пороговом темпе",
       "sets": [
        {
-        "label": "4×(1000м П)",
+        "label": "4×(1000м П + 1мин Л)",
         "reps_max": 4,
         "reps_min": 4,
         "segments": [
@@ -2354,11 +2323,18 @@
           "minutes": null,
           "seconds": null,
           "zone": "T"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 1.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        },
        {
-        "label": "2×(1000м И)",
+        "label": "2×(1000м И + 3мин Л)",
         "reps_max": 2,
         "reps_min": 2,
         "segments": [
@@ -2368,6 +2344,13 @@
           "minutes": null,
           "seconds": null,
           "zone": "I"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 3.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        },
@@ -2457,27 +2440,12 @@
     "sessions": [
      {
       "body": "4x(1000-1600m@T) + 1min@E + 2x(1000m@I) + 3min@E + 4x(200m@R + 200m@E)",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 1.0,
-        "seconds": null,
-        "zone": "E"
-       },
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 3.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "T",
       "label": "Работа в пороговом темпе",
       "sets": [
        {
-        "label": "4×(1000м П)",
+        "label": "4×(1000м П + 1мин Л)",
         "reps_max": 4,
         "reps_min": 4,
         "segments": [
@@ -2487,11 +2455,18 @@
           "minutes": null,
           "seconds": null,
           "zone": "T"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 1.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        },
        {
-        "label": "2×(1000м И)",
+        "label": "2×(1000м И + 3мин Л)",
         "reps_max": 2,
         "reps_min": 2,
         "segments": [
@@ -2501,6 +2476,13 @@
           "minutes": null,
           "seconds": null,
           "zone": "I"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 3.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        },
@@ -2536,15 +2518,7 @@
      },
      {
       "body": "4x(200m@R + 200m@E) + 3x(1000m@I) + 2min@E + 2x(400m@R + 400m@E)",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 2.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "R",
       "label": "Работа в повторном темпе",
       "sets": [
@@ -2570,7 +2544,7 @@
         ]
        },
        {
-        "label": "3×(1000м И)",
+        "label": "3×(1000м И + 2мин Л)",
         "reps_max": 3,
         "reps_min": 3,
         "segments": [
@@ -2580,6 +2554,13 @@
           "minutes": null,
           "seconds": null,
           "zone": "I"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 2.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        },
@@ -2623,13 +2604,6 @@
       "flat": [
        {
         "alternatives": [],
-        "distance_m": null,
-        "minutes": 2.0,
-        "seconds": null,
-        "zone": "E"
-       },
-       {
-        "alternatives": [],
         "distance_m": 1600.0,
         "minutes": null,
         "seconds": null,
@@ -2640,7 +2614,7 @@
       "label": "Работа в пороговом темпе",
       "sets": [
        {
-        "label": "4×(1600м П)",
+        "label": "4×(1600м П + 2мин Л)",
         "reps_max": 4,
         "reps_min": 4,
         "segments": [
@@ -2650,6 +2624,13 @@
           "minutes": null,
           "seconds": null,
           "zone": "T"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 2.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        },
@@ -2732,20 +2713,12 @@
     "sessions": [
      {
       "body": "4x(1200m@T) + 2min@E + 4x(200m@R + 200m@E)",
-      "flat": [
-       {
-        "alternatives": [],
-        "distance_m": null,
-        "minutes": 2.0,
-        "seconds": null,
-        "zone": "E"
-       }
-      ],
+      "flat": [],
       "kind": "T",
       "label": "Работа в пороговом темпе",
       "sets": [
        {
-        "label": "4×(1200м П)",
+        "label": "4×(1200м П + 2мин Л)",
         "reps_max": 4,
         "reps_min": 4,
         "segments": [
@@ -2755,6 +2728,13 @@
           "minutes": null,
           "seconds": null,
           "zone": "T"
+         },
+         {
+          "alternatives": [],
+          "distance_m": null,
+          "minutes": 2.0,
+          "seconds": null,
+          "zone": "E"
          }
         ]
        },

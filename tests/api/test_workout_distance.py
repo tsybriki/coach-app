@@ -188,15 +188,31 @@ def test_planner_and_composer_agree_on_set_distance():
     )]
     composed = build_steps(intents, athlete=_athlete(), pace_by_zone=paces)
 
-    planner_m = sum(
-        s.target_value for s in planner_steps
-        if s.target_type is TargetType.DISTANCE
-    )
-    composed_m = sum(
-        s.step.target_value for s in composed.steps
-        if s.step.target_type is TargetType.DISTANCE
-    )
+    # Сравнивается **работа** (набор), а не вся тренировка: у качественной
+    # работы есть ещё разминка и заминка, и у планировщика, и у разбора
+    # текста. Объём набора — работа плюс отдых: 6 × (200 + 200) = 2400 м.
+    def work_m(steps) -> float:
+        return sum(
+            s.target_value for s in steps
+            if s.target_type is TargetType.DISTANCE
+            and s.role in (StepRole.WORK, StepRole.REST)
+        )
+
+    planner_m = work_m(planner_steps)
+    composed_m = work_m([s.step for s in composed.steps])
     assert planner_m == composed_m == 2400.0
+
+    # Разминка и заминка у рецепта Дэниэлса есть (3 км и 1 км), а у
+    # разбора текста — нет: правило «у качественной работы разминка»
+    # живёт в методологии программы, а не в разборе пожеланий.
+    def edge_m(steps) -> float:
+        return sum(
+            s.target_value for s in steps
+            if s.target_type is TargetType.DISTANCE
+            and s.role in (StepRole.WARMUP, StepRole.COOLDOWN)
+        )
+
+    assert edge_m(planner_steps) == 4000.0
 
 
 def test_api_returns_planned_distance(client, data_root):

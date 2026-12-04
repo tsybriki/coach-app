@@ -68,6 +68,21 @@ def easy_pace_sec(pace_by_zone: dict[str, float]) -> float | None:
 # Постоянные используются только как справочные: план и карточка
 # профиля считают темп от текущей формы (см. `easy_pace_sec`).
 EASY_PACE_SEC_PER_KM = 340.0
+
+# Разминка и заминка качественной работы — километрами, в лёгком темпе.
+#
+# Правило Дэниэлса: «Перед каждой работой — разминка минимум 3 км,
+# после — заминка минимум 1 км». Работа — всё, кроме лёгкого и
+# длинного бега: лёгкий бег сам по себе и есть разминка, а длинный
+# бег — тоже лёгкая работа.
+#
+# В справочнике разминка и заминка были прописаны только у недели 7 —
+# единственной, которую переписывали вручную. У остальных 23 недель
+# стояли нули, и качественные работы шли без них (ТЗ Кирилла,
+# 29.11.2026). Поэтому правило живёт здесь, в домене, а не в данных:
+# забыть его в одной неделе больше нельзя.
+QUALITY_WARMUP_KM = 3.0
+QUALITY_COOLDOWN_KM = 1.0
 EASY_PACE_MIN_PER_KM = "5:40"
 
 ZONE_NAMES = {
@@ -246,8 +261,14 @@ class WorkoutRecipe:
 
     @property
     def is_quality(self) -> bool:
-        """Качественная работа — всё, кроме лёгкого бега и гонки."""
-        return self.kind not in ("FILL", "LONG", "RACE")
+        """Качественная работа — всё, кроме лёгкого бега и гонки.
+
+        `STRIDE` — не качественная работа: это короткие быстрые отрезки
+        **внутри** лёгкой пробежки («6-8 отрезков к четырём Л-забегам»),
+        а не отдельная работа. Разминка и заминка у такой пробежки не
+        нужны: она и есть лёгкая работа.
+        """
+        return self.kind not in ("FILL", "LONG", "RACE", "STRIDE")
 
 
 @dataclass(frozen=True)
@@ -989,8 +1010,15 @@ def build_steps(recipe: WorkoutRecipe,
 
     # Разминка — до работы. Она **вне** наборов: это не кусок серии,
     # и в объём серии не входит.
-    if recipe.warmup_km > 0:
-        steps.append(easy_step(recipe.warmup_km, StepRole.WARMUP, "warmup"))
+    #
+    # Объём — из справочника, а если его там нет, то по правилу
+    # (QUALITY_WARMUP_KM). Правило применяется только к качественной
+    # работе: лёгкий и длинный бег разминки не имеют.
+    warmup_km = recipe.warmup_km
+    if warmup_km <= 0 and recipe.is_quality:
+        warmup_km = QUALITY_WARMUP_KM
+    if warmup_km > 0:
+        steps.append(easy_step(warmup_km, StepRole.WARMUP, "warmup"))
 
     for recipe_set in recipe.sets:
         # Блок круга: работа и отдых — два блока. Метка нужна клиенту,
@@ -1009,8 +1037,11 @@ def build_steps(recipe: WorkoutRecipe,
         add_segment(segment, None, None, role)
 
     # Заминка — после работы, тоже вне наборов.
-    if recipe.cooldown_km > 0:
-        steps.append(easy_step(recipe.cooldown_km, StepRole.COOLDOWN, "cooldown"))
+    cooldown_km = recipe.cooldown_km
+    if cooldown_km <= 0 and recipe.is_quality:
+        cooldown_km = QUALITY_COOLDOWN_KM
+    if cooldown_km > 0:
+        steps.append(easy_step(cooldown_km, StepRole.COOLDOWN, "cooldown"))
 
     return steps
 

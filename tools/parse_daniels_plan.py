@@ -152,22 +152,50 @@ def parse_body(body: str) -> dict[str, Any]:
     """
     sets: list[dict[str, Any]] = []
     flat: list[dict[str, Any]] = []
-    for part in split_top(body):
+    parts = split_top(body)
+    index = 0
+    while index < len(parts):
+        part = parts[index]
         group = REPEAT_RE.match(part)
         if group:
             low = int(group.group(1))
             high = int(group.group(2)) if group.group(2) else low
             inner = _inner_parts(group)
             segments = expand_segments(inner)
+            # Отдых, стоящий сразу после набора, — часть круга.
+            #
+            # По оригиналу Дэниэлса: «3 х (3200 м в П-темпе + 2 мин
+            # отдыха)» — отдых внутри каждого повтора. Раньше он
+            # оставался на верхнем уровне и вставал один раз в конце
+            # тренировки: получалось «3 работы, потом один отдых»
+            # вместо «работа, отдых, работа, отдых…» (ТЗ Кирилла,
+            # 29.11.2026).
+            if index + 1 < len(parts) and _is_rest(parts[index + 1]):
+                segments.append(parse_segment(parts[index + 1]))
+                index += 1
             sets.append({
                 "reps_min": low,
                 "reps_max": high,
                 "segments": segments,
                 "label": set_label(low, high, segments),
             })
+            index += 1
             continue
         flat.append(parse_segment(part))
+        index += 1
     return {"sets": sets, "flat": flat}
+
+
+def _is_rest(token: str) -> bool:
+    """Отдых — кусок в лёгкой зоне, стоящий рядом с работой.
+
+    В наборах Дэниэлса лёгкий бег — это всегда отдых: «200 м в Пв-темпе
+    + 200 м бега трусцой», «3200 м в П-темпе + 2 мин отдыха». Набор
+    (повтор) отдыхом не бывает.
+    """
+    if REPEAT_RE.match(token):
+        return False
+    return parse_segment(token).get("zone") == "E"
 
 
 def _inner_parts(group: re.Match[str]) -> list[str]:

@@ -245,7 +245,11 @@ def test_build_steps_makes_flat_list_with_rounds(plan, athlete, paces):
     steps = build_steps(r_recipe, paces.pace_by_zone(48), athlete)
     assert steps
     assert all(step.sport is Sport.RUN for step in steps)
-    rounds = {step.round for step in steps}
+    # Номер повтора — у шагов **набора**. Разминка и заминка стоят вне
+    # набора (они не его кусок), и номера у них нет.
+    set_steps = [s for s in steps if s.group is not None]
+    assert set_steps, "у набора нет шагов"
+    rounds = {step.round for step in set_steps}
     assert None not in rounds, "у всех шагов набора есть номер повтора"
     assert len(rounds) == 10, "10-12 повторов по нижней границе — 10"
 
