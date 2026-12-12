@@ -15,6 +15,12 @@
 Без FTP TSS не считается: подставлять выдуманное значение нельзя,
 метрика просто не появляется. FTP живёт в профиле атлета (`Athlete.ftp_w`).
 
+**Потолок нагрузки.** Нагрузка считается за время от старта до финиша, а
+в нём есть паузы без данных. Если из-за такой паузы значение ушло за
+физический предел (1.8 TSS на минуту фактической длительности), оно
+пересчитывается по фактической длительности тренировки — иначе лёгкая
+пробежка с длинной паузой получала нагрузку гонки.
+
 **Скорость в пульсовых зонах.** Темп в зоне — средний темп секунд, в
 которых пульс лежал в этой зоне. Это ответ на вопрос «какой темп я
 выдерживаю на пульсе 130»: не «средний темп тренировки», а темп именно
@@ -41,6 +47,14 @@ POWER_ZONES = (
     ("Z6", 1.20, 1.50),
     ("Z7", 1.50, 10.0),
 )
+
+# Потолок нагрузки: TSS на минуту тренировки выше 1.8 не бывает.
+#
+# TSS за час = IF² × 100, значит 1.8 TSS в минуту — это IF ≈ 1.04,
+# предел гонки. Выше — не «тяжёлая тренировка», а неверное время: в
+# elapsed от старта до финиша попала пауза, в которой данных не было,
+# а нагрузка посчиталась за всю её длину.
+MAX_TSS_PER_MINUTE = 1.8
 
 
 @dataclass
@@ -221,11 +235,7 @@ def workout_metrics(
         metrics.normalized_power_w = np_w
         if np_w:
             metrics.intensity_factor = np_w / ftp_w
-            metrics.tss = tss_from_power(
-                elapsed_s=detail.elapsed_s or detail.duration_s,
-                normalized_power_w=np_w,
-                ftp_w=ftp_w,
-            )
+            metrics.tss = tss_with_ceiling(detail, np_w, ftp_w)
 
     # Мощность, жёсткость и EF — из разбора тренировки.
     #
@@ -347,6 +357,43 @@ def tss_from_power(
     intensity_factor = normalized_power_w / ftp_w
     hours = elapsed_s / 3600.0
     return hours * normalized_power_w * intensity_factor / ftp_w * 100.0
+
+
+def tss_with_ceiling(
+    detail: WorkoutDetail,
+    normalized_power_w: float,
+    ftp_w: float,
+) -> float | None:
+    """TSS от мощности — с проверкой на заведомо битое значение.
+
+    Формула — за время от старта до финиша (`elapsed`): в нём есть
+    паузы, в которых данных не было, а нагрузка посчиталась за всю их
+    длину. Если из-за такой паузы значение ушло за физический потолок
+    (`MAX_TSS_PER_MINUTE` TSS на минуту фактической длительности), оно
+    пересчитывается по фактической длительности тренировки: та же
+    формула, но за реальные минуты бега.
+
+    Пересчёт ничего не дал — значит тренировка действительно тяжёлая,
+    и значение остаётся как есть.
+    """
+    tss = tss_from_power(
+        elapsed_s=detail.elapsed_s or detail.duration_s,
+        normalized_power_w=normalized_power_w,
+        ftp_w=ftp_w,
+    )
+    if tss is None:
+        return None
+    actual_min = (detail.duration_s or 0) / 60.0
+    if actual_min <= 0 or tss <= MAX_TSS_PER_MINUTE * actual_min:
+        return tss
+    by_duration = tss_from_power(
+        elapsed_s=detail.duration_s,
+        normalized_power_w=normalized_power_w,
+        ftp_w=ftp_w,
+    )
+    if by_duration is None or by_duration > MAX_TSS_PER_MINUTE * actual_min:
+        return tss
+    return by_duration
 
 
 def _normalized_power(detail: WorkoutDetail) -> int | None:
@@ -589,6 +636,7 @@ def estimate_ftp(
 
 __all__ = [
     "INTENSIVE_ZONES",
+    "MAX_TSS_PER_MINUTE",
     "POWER_ZONES",
     "WeekMetrics",
     "WorkoutMetrics",
@@ -599,6 +647,7 @@ __all__ = [
     "estimate_ftp",
     "pace_in_zone",
     "tss_from_power",
+    "tss_with_ceiling",
     "week_metrics",
     "workout_metrics",
 ]

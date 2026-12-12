@@ -590,3 +590,52 @@ def test_ftp_estimate_is_p95_of_power():
 def test_ftp_estimate_without_power_is_none():
     """Без мощности порог не оценить."""
     assert estimate_ftp([make_detail()]) is None
+
+
+def test_i61_tss_over_ceiling_is_recomputed_by_actual_duration():
+    """I61: нагрузка выше физического потолка — пересчёт по факту.
+
+    Лёгкая пробежка 39 минут с паузой внутри получила TSS 121: в
+    elapsed от старта до финиша попала пауза без данных, и нагрузка
+    посчиталась за 110 минут. Значение выше 1.8 TSS на минуту
+    пересчитывается по фактической длительности тренировки.
+    """
+    detail = make_detail(
+        duration_s=2323.0,     # 38.7 минуты реального бега
+        elapsed_s=6584.0,      # 109.7 минуты от старта до финиша
+        series_power=[(i * 15, 331) for i in range(155)],
+    )
+    metrics = workout_metrics(detail, ftp_w=411.0)
+    assert metrics.tss is not None
+    assert metrics.tss < 1.8 * (2323.0 / 60.0)
+    assert 40.0 <= metrics.tss <= 50.0
+
+
+def test_i61_normal_workout_keeps_its_load():
+    """I61: обычная тренировка — нагрузка не трогается."""
+    detail = make_detail(
+        duration_s=3600.0,
+        elapsed_s=3600.0,
+        series_power=[(i * 15, 331) for i in range(240)],
+    )
+    metrics = workout_metrics(detail, ftp_w=411.0)
+    assert metrics.tss is not None
+    # Час при NP 331 и FTP 411: IF 0.81 → TSS ≈ 65.
+    assert 60.0 <= metrics.tss <= 70.0
+
+
+def test_i61_heavy_workout_keeps_its_load():
+    """I61: тяжёлая тренировка — нагрузка не уменьшается.
+
+    Пересчёт по длительности имеет смысл, только если в elapsed была
+    пауза. Если пересчёт ничего не дал, тренировка действительно
+    тяжёлая, и значение остаётся как есть.
+    """
+    detail = make_detail(
+        duration_s=3600.0,
+        elapsed_s=3600.0,
+        series_power=[(i * 15, 430) for i in range(240)],
+    )
+    metrics = workout_metrics(detail, ftp_w=411.0)
+    assert metrics.tss is not None
+    assert metrics.tss > 100.0

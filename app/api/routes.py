@@ -331,6 +331,8 @@ def _key_work_lines(container: AppContainer, week: Week,
             hr_drift_bpm=row.hr_drift_bpm,
             hr_end_max=row.hr_end_max,
             power_fade_pct=row.power_fade_pct,
+            compare_from=row.compare_from,
+            compare_to=row.compare_to,
         ))
     return lines
 

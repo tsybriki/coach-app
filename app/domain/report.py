@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from app.domain.derivations import steps_distance_km
 from app.domain.entities import ActualSession, Workout
 from app.domain.enums import Sport
 from app.domain.feedback import (
@@ -163,14 +164,20 @@ def workout_plan_label(workout: Workout) -> str:
 
 
 def _plan_distance_km(workout: Workout) -> float | None:
-    """Плановый километраж — по шагам с расстоянием."""
-    total = 0.0
-    for step in workout.steps:
-        if step.target_type.value == "distance":
-            total += float(step.target_value)
-    if total <= 0:
+    """Плановый километраж — по всем шагам тренировки.
+
+    Шаг со временем переводится в километры по темпу своей зоны: иначе
+    тренировка «4 км разминка + 5×3 мин + 2 км заминка» выглядит
+    короче, чем она есть, и план с фактом не сходится.
+
+    Расчёт тот же, что у карточки тренировки и у недельного объёма:
+    один расчёт на все места, иначе в отчёте и на карточке будут
+    разные километры.
+    """
+    total_km = steps_distance_km(workout.steps)
+    if total_km <= 0:
         return None
-    return total / 1000.0
+    return total_km
 
 
 def work_spec_of(workout: Workout) -> str:
@@ -460,6 +467,10 @@ class KeyWorkLine:
     hr_drift_bpm: int | None = None
     hr_end_max: int | None = None
     power_fade_pct: float | None = None
+    # Какие рабочие отрезки сравнивались, нумерация с 1: (2, N) при трёх
+    # и более, (1, 2) при двух. `None` — сравнивать нечего.
+    compare_from: int | None = None
+    compare_to: int | None = None
 
 
 def build_report(
@@ -502,7 +513,7 @@ def build_report(
         lines.append("")
         lines.append(
             "| День | Тип (Работа) | Темп | Вт | ЧСС | EF "
-            "| Дрейф ЧСС (2→посл) | Пик ЧСС | Спад Вт (2→посл) |"
+            "| Дрейф ЧСС | Пик ЧСС | Спад Вт |"
         )
         lines.append(
             "| :--- | :--- | :--- | :--- | :--- | :--- "
@@ -534,6 +545,29 @@ def _signed(value: float | None, digits: int = 0, suffix: str = "") -> str:
     return f"{sign}{body}{suffix}"
 
 
+def _compare_basis(compare_from: int | None, compare_to: int | None) -> str:
+    """Пометка «(1→2)» — какие отрезки сравнивались.
+
+    В колонке должно быть видно, с чем сравнивалось: при двух рабочих
+    отрезках дрейф считается между первым и вторым, при трёх и больше —
+    между вторым и последним.
+    """
+    if compare_from is None or compare_to is None:
+        return ""
+    return f"({compare_from}→{compare_to})"
+
+
+def _signed_with_basis(value: float | None, digits: int, suffix: str,
+                       compare_from: int | None,
+                       compare_to: int | None) -> str:
+    """Величина со знаком и пометкой «(1→2)»."""
+    base = _signed(value, digits, suffix)
+    if base == DASH:
+        return base
+    basis = _compare_basis(compare_from, compare_to)
+    return f"{base} {basis}" if basis else base
+
+
 def _key_work_lines(items: list[KeyWorkLine]) -> list[str]:
     """Строки блока «Ключевые работы»."""
     lines: list[str] = []
@@ -545,9 +579,11 @@ def _key_work_lines(items: list[KeyWorkLine]) -> list[str]:
             _integer(item.work_watts),
             _integer(item.work_hr),
             _number(item.work_ef, 2),
-            _signed(item.hr_drift_bpm),
+            _signed_with_basis(item.hr_drift_bpm, 0, "",
+                               item.compare_from, item.compare_to),
             _integer(item.hr_end_max),
-            _signed(item.power_fade_pct, 1, "%"),
+            _signed_with_basis(item.power_fade_pct, 1, "%",
+                               item.compare_from, item.compare_to),
         ]) + " |")
     return lines
 

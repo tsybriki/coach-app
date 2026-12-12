@@ -16,10 +16,15 @@
 разминка медленнее. Порог считается от самой быстрой части тренировки:
 круг быстрее 70 % лучшего темпа — рабочий.
 
-**Дрейф ЧСС и спад мощности считаются от 2-го рабочего отрезка.**
-Первый отрезок не берётся: пульс на нём ещё разгоняется, и сравнение
-с ним даёт ложный «дрейф» — насколько разогнался, а не насколько
-устал.
+**Дрейф ЧСС и спад мощности — по двум рабочим отрезкам, и каким именно,
+видно в отчёте:**
+
+- **отрезков три и больше** — сравниваются 2-й и последний: первый отрезок
+  не берётся, пульс на нём ещё разгоняется, и сравнение с ним даёт ложный
+  «дрейф» — насколько разогнался, а не насколько устал;
+- **отрезков ровно два** — сравниваются 1-й и 2-й: сравнение второго с
+  самим собой давало нули вместо дрейфа;
+- **отрезок один** — сравнивать нечего.
 
 **Краевые случаи — прочерк, а не ноль:**
 
@@ -85,6 +90,10 @@ class KeyWorkRow:
     hr_end_max: int | None = None
     # Изменение мощности от 2-го к последнему отрезку, в процентах.
     power_fade_pct: float | None = None
+    # Какие рабочие отрезки сравнивались, нумерация с 1: (2, N) при трёх
+    # и более, (1, 2) при двух. `None` — сравнивать нечего.
+    compare_from: int | None = None
+    compare_to: int | None = None
 
 
 def _lap_speed(split: Split) -> float:
@@ -189,15 +198,31 @@ def key_work_row(splits: list[Split], work_spec: str,
     if avg_watts and avg_hr:
         ef = round(avg_watts / avg_hr, 2)
 
-    # Дрейф и спад — от 2-го отрезка: первый пульс ещё разгоняется.
+    # Дрейф и спад: что с чем сравнивается.
+    #
+    # Отрезков три и больше — 2-й и последний: на первом пульс ещё
+    # разгоняется, и сравнение с ним даёт ложный «дрейф». Отрезков
+    # ровно два — 1-й и 2-й: сравнение второго с самим собой давало
+    # нули вместо дрейфа.
+    first = None
+    last = None
+    compare_from = None
+    compare_to = None
+    if len(work) >= 3:
+        first, last = work[1], work[-1]
+        compare_from, compare_to = 2, len(work)
+    elif len(work) == 2:
+        first, last = work[0], work[1]
+        compare_from, compare_to = 1, 2
+
     hr_drift = None
     hr_end_max = None
     power_fade = None
     if len(work) >= 2:
-        second_hr = work[1].avg_hr
-        last_hr = work[-1].avg_hr
-        if second_hr and last_hr:
-            hr_drift = int(last_hr - second_hr)
+        first_hr = first.avg_hr if first else None
+        last_hr = last.avg_hr if last else None
+        if first_hr and last_hr:
+            hr_drift = int(last_hr - first_hr)
         # Пик ЧСС на последнем рабочем отрезке: `max_hr` круга, а если
         # его нет — средний пульс этого круга.
         if work[-1].max_hr:
@@ -205,10 +230,10 @@ def key_work_row(splits: list[Split], work_spec: str,
         elif work[-1].avg_hr:
             hr_end_max = int(work[-1].avg_hr)
         if powers:
-            second_w = powers.get(work[1].index)
-            last_w = powers.get(work[-1].index)
-            if second_w and last_w:
-                power_fade = round((last_w - second_w) / second_w * 100, 1)
+            first_w = powers.get(first.index) if first else None
+            last_w = powers.get(last.index) if last else None
+            if first_w and last_w:
+                power_fade = round((last_w - first_w) / first_w * 100, 1)
 
     return KeyWorkRow(
         work_spec=work_spec,
@@ -220,6 +245,8 @@ def key_work_row(splits: list[Split], work_spec: str,
         hr_drift_bpm=hr_drift,
         hr_end_max=hr_end_max,
         power_fade_pct=power_fade,
+        compare_from=compare_from,
+        compare_to=compare_to,
     )
 
 

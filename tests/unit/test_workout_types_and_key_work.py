@@ -14,7 +14,9 @@
   - длинный бег — L, даже если шаги не размечены;
   - форма оценки берёт тот же тип;
   - «Ключевые работы» считаются только по рабочим отрезкам;
-  - дрейф ЧСС и спад мощности считаются от 2-го отрезка;
+  - дрейф ЧСС и спад мощности: при двух отрезках — между 1-м и 2-м,
+    при трёх и больше — между 2-м и последним;
+  - в ячейке видно, с чем сравнивалось;
   - при одном рабочем отрезке дрейф и спад — прочерк;
   - блок не выводится, если не было выполненных T и I.
 """
@@ -633,3 +635,82 @@ def test_i58_key_work_metrics_exclude_warmup_pauses_cooldown():
     assert row.work_hr == 157
     # Темп по рабочим кругам: 1600 м за 400 с = 4:00/км.
     assert row.work_pace_sec_per_km == 250.0
+
+
+def test_i59_drift_with_two_work_laps_compares_first_and_second():
+    """I59: два рабочих отрезка — дрейф и спад между 1-м и 2-м.
+
+    Раньше сравнивался второй отрезок с самим собой: дрейф и спад
+    выходили нулём всегда, и тренировка «2×3200 м» выглядела
+    неизменной.
+    """
+    from app.domain.key_work import key_work_row
+
+    splits = [
+        _split(1, 3000.0, 1500.0, 110),   # разминка
+        _split(2, 3200.0, 835.0, 163),    # работа 1
+        _split(3, 100.0, 60.0, 150),      # пауза
+        _split(4, 3219.0, 834.0, 167),    # работа 2
+        _split(5, 600.0, 261.0, 133),     # заминка
+    ]
+    row = key_work_row(splits, work_spec="2×3200 м",
+                       powers={2: 421.875, 4: 421.818})
+    assert row is not None
+    assert row.reps == 2
+    assert row.hr_drift_bpm == 4          # 167 - 163
+    assert row.compare_from == 1
+    assert row.compare_to == 2
+    # Мощность почти не просела: спад почти нулевой.
+    assert row.power_fade_pct == 0.0
+
+
+def test_i59_drift_with_three_work_laps_compares_second_and_last():
+    """I59: три рабочих отрезка и больше — 2-й и последний."""
+    from app.domain.key_work import key_work_row
+
+    splits = [
+        _split(1, 3000.0, 1500.0, 110),   # разминка
+        _split(2, 1600.0, 411.0, 150),    # работа 1
+        _split(3, 100.0, 60.0, 150),      # пауза
+        _split(4, 1600.0, 406.0, 158),    # работа 2
+        _split(5, 100.0, 60.0, 155),      # пауза
+        _split(6, 1600.0, 407.0, 162),    # работа 3
+        _split(7, 600.0, 261.0, 133),     # заминка
+    ]
+    row = key_work_row(splits, work_spec="3×1600 м")
+    assert row is not None
+    assert row.reps == 3
+    assert row.hr_drift_bpm == 4          # 162 - 158
+    assert row.compare_from == 2
+    assert row.compare_to == 3
+
+
+def test_i59_one_work_lap_has_nothing_to_compare():
+    """I59: один рабочий отрезок — сравнивать нечего, прочерк."""
+    from app.domain.key_work import key_work_row
+
+    splits = [
+        _split(1, 3000.0, 1500.0, 110),   # разминка
+        _split(2, 1600.0, 400.0, 150),    # работа
+        _split(3, 600.0, 261.0, 133),     # заминка
+    ]
+    row = key_work_row(splits, work_spec="1×1600 м")
+    assert row is not None
+    assert row.hr_drift_bpm is None
+    assert row.power_fade_pct is None
+    assert row.compare_from is None
+    assert row.compare_to is None
+
+
+def test_i59_report_shows_what_was_compared():
+    """I59: в ячейке видно, с чем сравнивалось: «+4 (1→2)»."""
+    report = build_report([], _input(key_works=[
+        _key_line(hr_drift_bpm=4, power_fade_pct=-2.2,
+                  compare_from=1, compare_to=2),
+    ]))
+    assert "+4 (1→2)" in report
+    assert "-2.2% (1→2)" in report
+    # Заголовок больше не обещает «2→посл» — сравнение зависит от числа
+    # отрезков, и это видно в ячейке.
+    assert "Дрейф ЧСС (2→посл)" not in report
+    assert "Спад Вт (2→посл)" not in report

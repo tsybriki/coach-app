@@ -248,7 +248,7 @@ def test_key_work_block_counts_work_laps_only(client: TestClient,
     assert cells[1].startswith("T (")
     assert cells[2] == "4:10"          # 1600 м за 400 с
     assert cells[4] == "159"           # средний пульс по четырём кругам
-    assert cells[6] == "+8"            # 166 - 158
+    assert cells[6] == "+8 (2→4)"      # 166 - 158: второй и последний
     assert cells[7] == "171"           # пик на последнем круге
 
 

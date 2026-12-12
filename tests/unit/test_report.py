@@ -406,3 +406,51 @@ def test_i54_report_is_derived_not_stored():
     second = report.build_report(report.build_rows(workouts, sessions, metrics),
                                  _input())
     assert first == second
+
+
+def _time_step(role: StepRole, minutes: float = 0.0, distance: float = 0.0,
+               pace: str | None = None, intent: str | None = None,
+               reps: int | None = None) -> Step:
+    """Шаг, заданный временем или расстоянием."""
+    focus_value: dict = {}
+    if pace:
+        focus_value["pace_min_per_km"] = pace
+    if intent:
+        focus_value["intent"] = intent
+    if reps:
+        focus_value["set_reps"] = reps
+    target_type = (TargetType.DISTANCE if distance
+                   else TargetType.TIME)
+    return Step(
+        id="s1", role=role, sport=Sport.RUN,
+        target_type=target_type,
+        target_value=distance or minutes,
+        focus_value=focus_value,
+    )
+
+
+def test_i60_plan_distance_counts_time_steps():
+    """I60: плановый объём — по всем шагам, включая шаги со временем.
+
+    Тренировка «4 км разминка + 5×3 мин в интервальном темпе + 2 км
+    заминка» показывалась как «I (6 км)»: считались только шаги с
+    расстоянием, а работа и отдых заданы временем и молча терялись.
+    """
+    steps = [_time_step(StepRole.WARMUP, distance=4000.0)]
+    for _ in range(5):
+        steps.append(_time_step(StepRole.WORK, minutes=3.0, pace="3:59",
+                                intent="interval", reps=5))
+        steps.append(_time_step(StepRole.REST, minutes=3.0, pace="5:35",
+                                reps=5))
+    steps.append(_time_step(StepRole.COOLDOWN, distance=2000.0))
+
+    workout = _workout("w-1", "intervals", "Чт", "2026-11-26", steps=steps)
+    # 4 км + 5×(3 мин в 3:59/км) + 5×(3 мин в 5:35/км) + 2 км ≈ 12.4 км.
+    assert workout_plan_label(workout) == "I (12 км)"
+
+
+def test_i60_plan_distance_of_distance_only_workout_unchanged():
+    """I60: тренировка, заданная расстоянием, считается как раньше."""
+    workout = _workout("w-1", "easy", "Пн", "2026-11-23",
+                       steps=[_time_step(StepRole.WORK, distance=10000.0)])
+    assert workout_plan_label(workout) == "E (10 км)"
