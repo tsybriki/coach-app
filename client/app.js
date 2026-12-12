@@ -429,7 +429,16 @@ function slotCard(workout, actual, today = false) {
     : `<button class="slot-act" data-bind-pick="${escapeHtml(workout.request_id || workout.id)}"
          title="Привязать к окну" aria-label="Привязать к окну">🔗</button>`;
 
-  return `<div class="slot-card${today ? ' today' : ''}">
+  /* Место под кнопки действий резервируется **только когда они есть**.
+   *
+   * У выполненной тренировки удалить нельзя, а привязывать уже
+   * привязанное не нужно: кнопок нет — а место справа оставалось
+   * пустым на каждой карточке (Кирилл, 04.12.2026).
+   */
+  const actsCount = (bindBtn ? 1 : 0) + (removeBtn ? 1 : 0);
+
+  return `<div class="slot-card${today ? ' today' : ''}"
+      ${actsCount ? `data-acts="${actsCount}"` : ''}>
       <button class="slot${actual ? ' done' : ''}" data-slot="${escapeHtml(workout.id)}"
         ${today ? 'data-today="true"' : ''}>
         ${slotButtonBody(workout, actual)}
@@ -444,8 +453,16 @@ function slotButtonBody(workout, actual) {
   const title = workoutTitle(workout);
   const day = dayName(objective.day || workout.day);
   const date = objective.date || workout.date || '';
-  const focus = workout.focus && workout.focus !== 'core'
+  /* Фокус — строка «🎯 …» под названием.
+   *
+   * Показывается, только если он **отличается** от названия: у тренировки
+   * `focus` равен её названию, и на экране было «Лёгкий кросс» и под ним
+   * то же самое (Кирилл, 04.12.2026).
+   */
+  const focusRaw = workout.focus && workout.focus !== 'core'
     ? workout.focus : '';
+  const focus = focusRaw && focusRaw.toLowerCase() !== title.toLowerCase()
+    ? focusRaw : '';
   const done = actual ? ' <span class="done-mark">✓</span>' : '';
 
   const when = [
