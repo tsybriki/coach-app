@@ -514,6 +514,7 @@ def build_athlete(athlete_data: dict[str, Any]) -> Athlete:
         ftp_w=float(ftp) if ftp else None,
         # Число беговых сессий в неделю — форма спортсмена из профиля.
         runs_per_week=int(athlete_data.get("runs_per_week", 0) or 0),
+        quality_per_week=int(athlete_data.get("quality_per_week", 0) or 0),
     )
 
 

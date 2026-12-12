@@ -273,13 +273,20 @@ class WorkoutRecipe:
 
 @dataclass(frozen=True)
 class ZoneCap:
-    """Ограничение недели: сколько километров в зоне можно.
+    """Ограничение недели: сколько работы в зоне можно.
 
-    `fraction_of_week` — доля недельного километража. `ceiling_km` — потолок
+    `fraction_of_week` — доля недельного объёма. `ceiling_km` — потолок
     в километрах, если он есть («8 % недельного километража или 10 км — что
     меньше»). Потолок в 10 км — правило «I-темп: не больше 10 км», а не
     доля: без него атлет с большим объёмом набирал бы неограниченно много
     интервальной работы.
+
+    **Основа доли** (`basis`): `distance` — доля недельного километража,
+    `time` — доля недельного времени бега. Разные зоны считаются по
+    разному: предел повторного темпа — доля километров, а предел
+    порогового — доля времени, иначе «40 мин П-темпа» (это 16 %
+    недельных километров) никогда бы не влезло в 10 % и работа
+    выпадала из недели.
     """
 
     zone: str
@@ -296,6 +303,8 @@ class ZoneCap:
     #
     # 1.0 — жёсткий предел, как в книге.
     tolerance: float = 1.0
+    # Основа доли: «distance» (по умолчанию) или «time».
+    basis: str = "distance"
 
     def limit_km(self, week_km: float) -> float:
         """Предел километров в зоне для недели заданного объёма.
@@ -307,6 +316,22 @@ class ZoneCap:
         if self.ceiling_km is not None:
             limit = min(limit, self.ceiling_km)
         return limit
+
+    def limit_m(self, week_km: float, week_min: float = 0.0,
+                pace_sec_per_km: float | None = None) -> float:
+        """Предел объёма в зоне в метрах.
+
+        По километрам недели — для зон, где предел задан расстоянием.
+        По времени недели — для зон, где предел задан временем: доля
+        минут переводится в метры по темпу зоны, иначе «10 % недельного
+        времени» не с чем сравнивать.
+        """
+        if self.basis == "time":
+            if week_min <= 0 or not pace_sec_per_km:
+                return 0.0
+            minutes = week_min * self.fraction_of_week * self.tolerance
+            return minutes * 60.0 / pace_sec_per_km * 1000.0
+        return self.limit_km(week_km) * 1000.0
 
 
 @dataclass(frozen=True)
@@ -661,19 +686,22 @@ def segment_distance_m(segment: RecipeSegment,
     по темпу своей зоны — иначе объём зоны считается неполным, а
     ограничение «интервального — не больше 8 % недели» остаётся
     декорацией: смотреть не на что.
+
+    **Время важнее записанной дистанции.** Куски вида «20 мин в
+    П-темпе (= 6400 м)» — это двадцать минут по П-темпу, а 6400 м —
+    пересчёт книги для элитного бегуна. По дистанции книги объём
+    завышается на треть, и работа выпадает из недели целиком.
     """
-    if segment.distance_m:
-        return float(segment.distance_m)
     minutes = 0.0
     if segment.minutes:
         minutes = float(segment.minutes)
     elif segment.seconds:
         minutes = float(segment.seconds) / 60.0
     if minutes <= 0:
-        return 0.0
+        return float(segment.distance_m or 0.0)
     pace = pace_by_zone.get(segment.zone)
     if not pace:
-        return 0.0
+        return float(segment.distance_m or 0.0)
     # Минуты → секунды → километры (темп в секундах на километр) → метры.
     return minutes * 60.0 / pace * 1000.0
 
@@ -692,16 +720,10 @@ def recipe_zone_volume_m(recipe: WorkoutRecipe,
     volumes: dict[str, float] = {}
 
     def add(segment: RecipeSegment, reps: int) -> None:
-        if segment.distance_m:
-            volumes[segment.zone] = volumes.get(segment.zone, 0.0) \
-                + segment.distance_m * reps
+        meters = segment_distance_m(segment, pace_by_zone or {})
+        if meters <= 0:
             return
-        if not pace_by_zone:
-            return
-        meters = segment_distance_m(segment, pace_by_zone)
-        if meters:
-            volumes[segment.zone] = volumes.get(segment.zone, 0.0) \
-                + meters * reps
+        volumes[segment.zone] = volumes.get(segment.zone, 0.0) + meters * reps
 
     for recipe_set in recipe.sets:
         for segment in recipe_set.segments:
@@ -715,6 +737,7 @@ def apply_week_caps(recipes: list[WorkoutRecipe],
                     caps: tuple[ZoneCap, ...],
                     week_km: float,
                     pace_by_zone: dict[str, float] | None = None,
+                    week_min: float = 0.0,
                     ) -> list[WorkoutRecipe]:
     """Подчинить тренировки недели ограничениям по объёму.
 
@@ -727,15 +750,19 @@ def apply_week_caps(recipes: list[WorkoutRecipe],
     заданные временем (2 мин в интервальном темпе), без темпов в метры
     не переводятся.
 
-    Если работу урезать нельзя (весь набор уходит), она уходит из недели
-    совсем: пустая тренировка в плане хуже, чем её отсутствие.
+    `week_min` — время бега недели: по нему считаются пределы, заданные
+    долей времени («П-темп — не более 10 % недельного времени»).
+
+    Если работу урезать нельзя, она остаётся: пустая тренировка в плане
+    хуже, чем тренировка сверх предела.
     """
     if not caps or week_km <= 0:
         return recipes
 
     result = list(recipes)
     for cap in caps:
-        limit_m = cap.limit_km(week_km) * 1000.0
+        pace = (pace_by_zone or {}).get(cap.zone)
+        limit_m = cap.limit_m(week_km, week_min, pace)
         if limit_m <= 0:
             continue
         # Страховка от зацикливания: каждый проход обязан уменьшить объём.
@@ -782,71 +809,98 @@ def _largest_in_zone(recipes: list[WorkoutRecipe], zone: str,
     return best
 
 
+def _set_zone_volume(recipe_set: RecipeSet, zone: str,
+                     pace_by_zone: dict[str, float] | None) -> float:
+    """Объём набора в зоне — с учётом повторов."""
+    per_rep = sum(
+        segment_distance_m(s, pace_by_zone or {})
+        for s in recipe_set.segments if s.zone == zone
+    )
+    return per_rep * recipe_set.reps_min
+
+
+def _sets_zone_volume(sets: list[RecipeSet], zone: str,
+                      pace_by_zone: dict[str, float] | None) -> float:
+    """Объём наборов в зоне."""
+    return sum(_set_zone_volume(s, zone, pace_by_zone) for s in sets)
+
+
 def _shrink_recipe(recipe: WorkoutRecipe, zone: str,
                    excess_m: float,
-                   pace_by_zone: dict[str, float] | None = None) -> WorkoutRecipe | None:
+                   pace_by_zone: dict[str, float] | None = None
+                   ) -> WorkoutRecipe | None:
     """Снять с рецепта до `excess_m` метров работы в зоне.
 
-    None — из рецепта в этой зоне ничего не осталось.
+    Сначала сокращаются **повторы**, и пропорционально: все наборы
+    остаются на месте, у каждого уменьшается число повторов. Выкинуть
+    голову пирамиды («4 × 200 м» из «4 × 200 + 2 × 400 + 800 + 2 × 400 +
+    4 × 200») — значит выкинуть часть тренировки, а не сократить её.
 
-    Важно: урезание обязано уменьшать объём. Если набор нельзя уменьшить
-    (один повтор — это весь объём), он уходит целиком. Иначе цикл урезания
-    не сходится: объём не меняется, а предел не достигается.
+    Если сокращать нечего (один повтор — это весь объём), набор уходит
+    целиком. Если не осталось ничего — рецепт уходит из недели: пустая
+    тренировка в плане хуже, чем её отсутствие.
+
+    None — из рецепта в этой зоне ничего не осталось.
     """
     current = recipe_zone_volume_m(recipe, pace_by_zone).get(zone, 0.0)
     if current <= 0:
         return None
-    excess = min(excess_m, current)
+    limit = max(current - excess_m, 0.0)
 
     new_sets = list(recipe.sets)
-    for recipe_set in list(recipe.sets):
-        set_volume = sum(
-            segment_distance_m(s, pace_by_zone or {})
-            for s in recipe_set.segments if s.zone == zone
-        ) * recipe_set.reps_min
+    scale = limit / current
+    for index, recipe_set in enumerate(new_sets):
+        set_volume = _set_zone_volume(recipe_set, zone, pace_by_zone)
         if set_volume <= 0:
             continue
-        if excess >= set_volume:
-            # Набор уходит целиком — объём в зоне уменьшается на set_volume.
-            new_sets.remove(recipe_set)
-            excess -= set_volume
-            if excess <= 0:
-                break
-            continue
-        per_rep = set_volume / recipe_set.reps_min
-        keep = int((set_volume - excess) // per_rep)
-        if keep < 1 or keep >= recipe_set.reps_min:
-            # Частично урезать нельзя: набор уходит целиком.
-            new_sets.remove(recipe_set)
-            excess -= set_volume
-            if excess <= 0:
-                break
-            continue
-        index = new_sets.index(recipe_set)
-        new_sets[index] = RecipeSet(
+        keep = max(1, int(recipe_set.reps_min * scale))
+        if keep < recipe_set.reps_min:
+            new_sets[index] = RecipeSet(
+                reps_min=keep,
+                reps_max=min(recipe_set.reps_max, keep),
+                segments=recipe_set.segments,
+                label=recipe_set.label,
+            )
+    # Добираем округлением: у самого объёмного набора убирается по одному
+    # повтору, пока объём не влезет в предел.
+    while _sets_zone_volume(new_sets, zone, pace_by_zone) > limit + 0.5:
+        target = -1
+        target_volume = 0.0
+        for index, recipe_set in enumerate(new_sets):
+            if recipe_set.reps_min <= 1:
+                continue
+            volume = _set_zone_volume(recipe_set, zone, pace_by_zone)
+            if volume > target_volume:
+                target = index
+                target_volume = volume
+        if target < 0:
+            break
+        recipe_set = new_sets[target]
+        keep = recipe_set.reps_min - 1
+        new_sets[target] = RecipeSet(
             reps_min=keep,
             reps_max=min(recipe_set.reps_max, keep),
             segments=recipe_set.segments,
             label=recipe_set.label,
         )
-        excess -= set_volume - keep * per_rep
-        if excess <= 0:
-            break
 
-    # Плоский список не урезается: если объём в зоне остался в нём —
-    # рецепт целиком не годится.
+    # Плоский список (куски без повторов) не сокращается: если объём в
+    # зоне остался и в нём, и в наборах — рецепт целиком не годится.
     flat_volume = sum(
         segment_distance_m(s, pace_by_zone or {})
         for s in recipe.flat if s.zone == zone
     )
-    sets_volume = sum(
-        sum(segment_distance_m(s, pace_by_zone or {})
-            for s in recipe_set.segments if s.zone == zone)
-        * recipe_set.reps_min
-        for recipe_set in new_sets
-    )
-    if flat_volume > 0 and flat_volume + sets_volume > 0:
+    sets_volume = _sets_zone_volume(new_sets, zone, pace_by_zone)
+    if flat_volume > 0 and sets_volume > 0:
         return None
+    # Набор, который не сокращается (один повтор — это весь объём),
+    # уходит целиком: иначе цикл урезания не сходится.
+    for index, recipe_set in enumerate(new_sets):
+        if recipe_set.reps_min > 1:
+            continue
+        if _set_zone_volume(recipe_set, zone, pace_by_zone) > limit + 0.5:
+            new_sets.pop(index)
+            break
 
     if not new_sets and not recipe.flat:
         return None
@@ -943,19 +997,24 @@ def build_steps(recipe: WorkoutRecipe,
                     reps: int | None = None,
                     pace_offset_sec: float = 0.0,
                     block_index: int | None = None,
-                    blocks_per_round: int | None = None) -> None:
+                    blocks_per_round: int | None = None,
+                    set_index: int | None = None) -> None:
         nonlocal index
         index += 1
         duration = segment_duration_min(segment, pace_by_zone)
-        if segment.distance_m:
+        # Время важнее записанной дистанции: «20 мин в П-темпе (= 6400 м)»
+        # — это двадцать минут по П-темпу, а 6400 м — пересчёт книги для
+        # элитного бегуна. Шаг должен совпадать с объёмом зоны, иначе
+        # работа посчитана по одним числам, а показана по другим.
+        if segment.minutes or segment.seconds:
+            target_type = TargetType.TIME
+            if segment.minutes:
+                target_value = float(segment.minutes)
+            else:
+                target_value = float(segment.seconds or 0.0) / 60.0
+        elif segment.distance_m:
             target_type = TargetType.DISTANCE
             target_value = float(segment.distance_m)
-        elif segment.minutes:
-            target_type = TargetType.TIME
-            target_value = float(segment.minutes)
-        elif segment.seconds:
-            target_type = TargetType.TIME
-            target_value = float(segment.seconds) / 60.0
         else:
             target_type = TargetType.OPEN
             target_value = duration
@@ -993,6 +1052,11 @@ def build_steps(recipe: WorkoutRecipe,
             focus_value["set_block"] = block_index
         if blocks_per_round is not None:
             focus_value["set_blocks"] = blocks_per_round
+        if set_index is not None:
+            # Номер набора внутри рецепта: в одной тренировке могут быть
+            # несколько наборов с разными повторами (План Б: порог, интервалы
+            # и повторы в одной сессии), и подписи нужны свои у каждого.
+            focus_value["set_index"] = set_index
         focus_value["daniels_zone"] = segment.zone
 
         steps.append(Step(
@@ -1020,7 +1084,7 @@ def build_steps(recipe: WorkoutRecipe,
     if warmup_km > 0:
         steps.append(easy_step(warmup_km, StepRole.WARMUP, "warmup"))
 
-    for recipe_set in recipe.sets:
+    for set_index, recipe_set in enumerate(recipe.sets):
         # Блок круга: работа и отдых — два блока. Метка нужна клиенту,
         # чтобы показать круг блоками, а не плоским списком шагов.
         blocks_per_round = len(recipe_set.segments)
@@ -1030,7 +1094,8 @@ def build_steps(recipe: WorkoutRecipe,
                 add_segment(segment, recipe_set.label or recipe.label,
                             position, role, reps=recipe_set.reps_min,
                             block_index=block_index,
-                            blocks_per_round=blocks_per_round)
+                            blocks_per_round=blocks_per_round,
+                            set_index=set_index)
 
     for segment in recipe.flat:
         role = StepRole.REST if segment.zone == ZONE_EASY else StepRole.WORK

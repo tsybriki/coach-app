@@ -36,8 +36,8 @@ from datetime import date
 from typing import Any
 
 from app.domain.derivations import steps_distance_km
-from app.domain.entities import ActualSession, Workout
-from app.domain.enums import Sport
+from app.domain.entities import ActualSession, Step, Workout
+from app.domain.enums import Sport, StepRole, TargetType
 from app.domain.feedback import (
     BODY_STATUS_VALUES,
     EASY_FEEL_VALUES,
@@ -46,6 +46,7 @@ from app.domain.feedback import (
     WANT_ONE_MORE_VALUES,
     workout_kind_of,
 )
+from app.domain.methodology import ZONE_NAMES
 from app.domain.workout_types import workout_type_of
 
 __all__ = [
@@ -180,39 +181,145 @@ def _plan_distance_km(workout: Workout) -> float | None:
     return total_km
 
 
-def work_spec_of(workout: Workout) -> str:
-    """Состав работы — «3×1600 м», «5×10 мин», «10 км».
+def work_spec_of(workout: Workout, with_rest: bool = False) -> str:
+    """Состав работы тренировки — «3×1600 м», «40 мин», «2×(200 м Пв + 800 м Пв)».
 
-    Число отрезков и длина одного: по шагам сета. Без сета — весь
-    объём тренировки.
+    Что именно делать, а не сколько получилось:
+
+    - **разминка и заминка в состав не входят**: «40 мин П-темпа» — это
+      сорок минут работы, а не «4 км» (3 км разминки плюс 1 км заминки);
+    - **работа, заданная временем, остаётся временем**: «40 мин П» не
+      превращается в километры и не делится на куски;
+    - **составная серия показывается целиком**: «2×(200 м Пв + 200 м Пв +
+      800 м Пв)», а не «2×200 м» — по первому отрезку видно только начало
+      серии, а делать надо всю.
+
+    `with_rest` — отдых в скобках: «3×1600 м (отдых 1 мин)».
     """
-    reps = 0
-    rep_volume = 0.0
-    rep_minutes = 0.0
-    distance_m = 0.0
-    for step in workout.steps:
-        focus_value = step.focus_value or {}
-        if step.target_type.value == "distance":
-            distance_m += float(step.target_value)
-        if focus_value.get("set_reps"):
-            reps = int(focus_value["set_reps"])
-        if (reps and step.role.value == "work"
-                and not rep_volume and not rep_minutes):
-            if step.target_type.value == "distance":
-                rep_volume = float(step.target_value)
-            else:
-                rep_minutes = float(step.target_value)
+    work = [s for s in workout.steps if s.role is StepRole.WORK]
+    if not work:
+        return ""
+
+    blocks = _work_blocks(work)
+    if not blocks:
+        return ""
+
+    if len(blocks) > 1:
+        # Несколько наборов в одной тренировке (План Б: порог, интервалы и
+        # повторы в одной сессии) — у каждого своё число повторов.
+        return " + ".join(_block_label(reps, parts, with_zone=True)
+                          for reps, parts in blocks)
+
+    reps, parts = blocks[0]
     if reps:
-        if rep_volume:
-            return f"{reps}×{int(round(rep_volume))} м"
-        if rep_minutes:
-            return f"{reps}×{int(round(rep_minutes))} мин"
-        return f"{reps} отрезков"
-    if distance_m >= 1000:
-        return f"{distance_m / 1000:.0f} км"
-    if distance_m > 0:
-        return f"{int(round(distance_m))} м"
-    return ""
+        label = _block_label(reps, parts, with_zone=len(parts) > 1)
+        rest = _rest_suffix(workout)
+        if with_rest and rest:
+            label += f" ({rest})"
+        return label
+
+    # Без сета: работа идёт подряд, кусками.
+    pieces: list[Step] = []
+    for step in workout.steps:
+        if step.role is StepRole.WORK or (step.role is StepRole.REST and with_rest):
+            pieces.append(step)
+    if not pieces:
+        return ""
+    if len(pieces) == 1:
+        # Одна работа: объём, без зоны — зона и так в букве типа.
+        return _workload(pieces[0])
+    body: list[str] = []
+    for step in pieces:
+        if step.role is StepRole.REST:
+            body.append(f"отдых {_step_amount(step)}")
+        else:
+            body.append(_step_part(step))
+    return " + ".join(body)
+
+
+def _work_blocks(work: list[Step]) -> list[tuple[int, list[Step]]]:
+    """Работа по наборам: для каждого — повторы и шаги первого круга.
+
+    Наборов в тренировке может быть несколько (План Б), и у каждого своё
+    число повторов, поэтому группировка идёт по номеру набора, а не по
+    общей подписи: у пирамиды головная и хвостовая группы названы
+    одинаково, и по названию они слились бы в одну.
+    """
+    order: list[int] = []
+    parts: dict[int, list[Step]] = {}
+    reps_by_block: dict[int, int] = {}
+    for step in work:
+        if (step.round or 1) != 1:
+            continue
+        focus_value = step.focus_value or {}
+        raw = focus_value.get("set_index")
+        key = int(raw) if raw is not None else 0
+        if key not in parts:
+            parts[key] = []
+            order.append(key)
+        parts[key].append(step)
+        reps = focus_value.get("set_reps")
+        if reps and key not in reps_by_block:
+            reps_by_block[key] = int(reps)
+    return [(reps_by_block.get(key, 0), parts[key]) for key in order]
+
+
+def _block_label(reps: int, parts: list[Step], with_zone: bool) -> str:
+    """Подпись набора: «3×1600 м», «2×(200 м Пв + 800 м Пв)», «45 мин П»."""
+    if not parts:
+        return ""
+    if len(parts) == 1:
+        amount = _step_part(parts[0]) if with_zone else _step_amount(parts[0])
+        return f"{reps}×{amount}" if reps > 1 else amount
+    body = " + ".join(_step_part(s) for s in parts)
+    return f"{reps}×({body})" if reps > 1 else body
+
+
+def _workload(step: Step) -> str:
+    """Объём работы без зоны: «8 км», «40 мин», «800 м»."""
+    if step.target_type is TargetType.TIME:
+        return _step_amount(step)
+    metres = float(step.target_value)
+    if metres >= 1000:
+        return f"{metres / 1000:g} км"
+    return f"{int(round(metres))} м"
+
+
+def _step_amount(step: Step) -> str:
+    """Величина шага: «800 м», «3 мин», «30 с», «10 км».
+
+    Километры — от десяти: у отрезка работы метры читаются точнее
+    («1600 м», а не «1,6 км»), а у длинного пробежка — наоборот.
+    """
+    if step.target_type is TargetType.TIME:
+        minutes = float(step.target_value)
+        if minutes < 1:
+            return f"{int(round(minutes * 60))} с"
+        if minutes == int(minutes):
+            return f"{int(minutes)} мин"
+        return f"{minutes:g} мин"
+    metres = float(step.target_value)
+    if metres >= 10000:
+        return f"{metres / 1000:g} км"
+    return f"{int(round(metres))} м"
+
+
+def _step_part(step: Step) -> str:
+    """Кусок работы с зоной: «200 м Пв», «3 мин И»."""
+    amount = _step_amount(step)
+    zone = (step.focus_value or {}).get("daniels_zone")
+    if not zone:
+        return amount
+    return f"{amount} {ZONE_NAMES.get(str(zone), zone)}"
+
+
+def _rest_suffix(workout: Workout) -> str:
+    """Отдых сета — «отдых 1 мин», «отдых 400 м»."""
+    rests = [s for s in workout.steps if s.role is StepRole.REST]
+    if not rests:
+        return ""
+    rest = max(rests, key=lambda s: float(s.target_value))
+    return f"отдых {_step_amount(rest)}"
 
 
 def _plan_reps(workout: Workout) -> str:

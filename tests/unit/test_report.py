@@ -454,3 +454,52 @@ def test_i60_plan_distance_of_distance_only_workout_unchanged():
     workout = _workout("w-1", "easy", "Пн", "2026-11-23",
                        steps=[_time_step(StepRole.WORK, distance=10000.0)])
     assert workout_plan_label(workout) == "E (10 км)"
+
+
+def test_i64_work_spec_of_time_work_is_time_not_distance():
+    """I64: работа, заданная временем, остаётся временем.
+
+    «40 мин П-темпа» — это сорок минут работы. Раньше подпись считала
+    километры всех шагов подряд и выходило «4 км»: три километра
+    разминки плюс километр заминки, а сама работа пропала.
+    """
+    from app.domain.report import work_spec_of
+
+    workout = _workout("w-1", "t", "Пн", "2026-11-23", steps=[
+        Step(id="s1", role=StepRole.WARMUP, sport=Sport.RUN,
+             target_type=TargetType.DISTANCE, target_value=3000.0,
+             focus_value={}),
+        Step(id="s2", role=StepRole.WORK, sport=Sport.RUN,
+             target_type=TargetType.TIME, target_value=40.0,
+             focus_value={"daniels_zone": "T"}),
+        Step(id="s3", role=StepRole.COOLDOWN, sport=Sport.RUN,
+             target_type=TargetType.DISTANCE, target_value=1000.0,
+             focus_value={}),
+    ])
+    assert work_spec_of(workout) == "40 мин"
+
+
+def test_i64_work_spec_of_composite_series_is_whole():
+    """I64: составная серия показывается целиком.
+
+    «2 × (200 м Пв + 200 м Пв + 800 м Пв)», а не «2 × 200 м»: по первому
+    отрезку видно только начало серии, а делать надо всю.
+    """
+    from app.domain.report import work_spec_of
+
+    def _work(rounds: int, value: float, zone: str) -> Step:
+        return Step(id=f"w{rounds}", role=StepRole.WORK, sport=Sport.RUN,
+                    target_type=TargetType.DISTANCE, target_value=value,
+                    focus_value={"daniels_zone": zone, "set_reps": 2},
+                    group="4×(200м Пв + 200м Л + 200м Пв + 400м Л + 800м Пв + 400м Л)",
+                    round=rounds)
+
+    workout = _workout("w-1", "r", "Пн", "2026-11-23", steps=[
+        _work(1, 200.0, "R"),
+        _work(1, 200.0, "R"),
+        _work(1, 800.0, "R"),
+        _work(2, 200.0, "R"),
+        _work(2, 200.0, "R"),
+        _work(2, 800.0, "R"),
+    ])
+    assert work_spec_of(workout) == "2×(200 м Пв + 200 м Пв + 800 м Пв)"

@@ -22,12 +22,14 @@
 """
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 from app.adapters.daniels import load_plan
-from app.domain.entities import Athlete, LoadModel
+from app.domain.entities import Athlete, LoadModel, Slot
+from app.domain.enums import Sport
 from app.domain.methodology import (
     ZONE_EASY,
     ZONE_INTERVAL,
@@ -35,7 +37,11 @@ from app.domain.methodology import (
     ZONE_THRESHOLD,
     recipe_zone_volume_m,
 )
-from app.services.week_planner import WeekPlanner
+from app.services.week_planner import (
+    WeeklyTarget,
+    WeekPlanInput,
+    WeekPlanner,
+)
 
 REPO = Path(__file__).resolve().parent.parent.parent
 REFERENCE = REPO / "reference" / "daniels"
@@ -44,6 +50,16 @@ HR_ZONES = {
     "Z1": (100, 118), "Z2": (118, 135), "Z3": (136, 150), "Z4": (150, 160),
     "Z5": (160, 168), "Z6": (169, 172), "Z7": (173, 182),
 }
+
+SLOTS = [
+    Slot(id="mon", day=1, start="18:45", end="20:15", capacity_min=90),
+    Slot(id="tue", day=2, start="18:30", end="19:45", capacity_min=75),
+    Slot(id="wed", day=3, start="17:00", end="19:00", capacity_min=120),
+    Slot(id="thu", day=4, start="10:30", end="11:15", capacity_min=45),
+    Slot(id="fri", day=5, start="18:00", end="19:00", capacity_min=60),
+    Slot(id="sat", day=6, start="10:00", end="11:00", capacity_min=60),
+    Slot(id="sun", day=0, start="11:00", end="13:00", capacity_min=120),
+]
 
 # Неделя 7: 57 км.
 WEEK_KM = 57.0
@@ -82,6 +98,16 @@ def _recipe(plan, kind: str):
     return found[0]
 
 
+def make_planner(athlete: Athlete, paces, plan) -> WeekPlanner:
+    return WeekPlanner(
+        templates={},
+        load_model=LoadModel(adaptation_rate={"run": 1.0}),
+        athlete=athlete,
+        paces=paces,
+        plan=plan,
+    )
+
+
 # ───────────────────────────────────────────────────────── T1: повторы
 
 
@@ -116,15 +142,29 @@ def test_t1_has_warmup_and_cooldown(plan):
     )
 
 
-def test_t1_repetition_volume_about_five_percent(plan, paces):
+def test_t1_repetition_volume_about_five_percent(plan, paces, athlete):
     """Объём в повторном темпе — примерно 5 % недельного километража.
 
-    «Примерно 5 % или чуть больше»: 4 серии дают 3200 м = 5,6 % при
-    недельных 57 км. Больше 4 серий — уже 7 %, это не «чуть больше».
+    «Примерно 5 % или чуть больше»: число серий считается по объёму
+    недели, а не задано в справочнике. При недельных 57 км это 4 серии
+    (3200 м = 5,6 %); больше — уже 7 %, это не «чуть больше».
     """
-    recipe = _recipe(plan, "R")
-    pace_by_zone = paces.pace_by_zone(48.0)
-    volume = recipe_zone_volume_m(recipe, pace_by_zone).get(ZONE_REPETITION, 0.0)
+    planner = make_planner(athlete, paces, plan)
+    week = planner.build_from(WeekPlanInput(
+        season_week=7,
+        week_start=date(2026, 10, 25),
+        week_end=date(2026, 10, 31),
+        targets=[WeeklyTarget(sport=Sport.RUN, duration_min=329, focus="неделя")],
+        slots=SLOTS,
+        phase=2,
+        week=7,
+        run_km=WEEK_KM,
+    ))
+    volume = sum(
+        float(s.target_value) for w in week.workouts
+        for s in w.steps
+        if (s.focus_value or {}).get("daniels_zone") == ZONE_REPETITION
+    )
     share = volume / (WEEK_KM * 1000.0)
     assert share >= 0.05, f"повторного темпа {share:.1%}, а нужно не меньше 5 %"
     assert share <= 0.065, f"повторного темпа {share:.1%} — это больше «чуть больше 5 %»"
@@ -134,13 +174,13 @@ def test_t1_repetition_volume_about_five_percent(plan, paces):
 
 
 def test_t2_five_series_of_1600(plan):
-    """Пять серий по 1600 м в пороговом темпе + минута отдыха."""
+    """Пять-шесть серий по 1600 м в пороговом темпе + минута отдыха."""
     recipe = _recipe(plan, "T")
-    assert len(recipe.sets) == 1, "T2 — одна серия, повторённая пять раз"
+    assert len(recipe.sets) == 1, "T2 — одна серия, повторённая пять-шесть раз"
     assert recipe.sets[0].reps_min == 5, (
         f"в T2 {recipe.sets[0].reps_min} повторов, а нужно пять"
     )
-    assert recipe.sets[0].reps_max == 5, "у T2 нет диапазона повторов"
+    assert recipe.sets[0].reps_max == 6, "у T2 диапазон повторов 5-6"
     segments = recipe.sets[0].segments
     assert segments[0].distance_m == 1600.0, "работа T2 — 1600 м"
     assert segments[0].zone == ZONE_THRESHOLD, "работа T2 — в пороговом темпе"

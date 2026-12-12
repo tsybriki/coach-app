@@ -372,56 +372,16 @@ def _next_week_items(week: Week) -> list[dict[str, Any]]:
 def _report_label(workout: Workout) -> str:
     """Задание тренировки для плана — «8 км», «3×1600 м (отдых 1 мин)».
 
-    Объём — из шагов тренировки: там же, где он и задан.
+    Расчёт — доменный (`work_spec_of`): подпись тренировки одна на всех,
+    иначе отчёт и план недели называют одну и ту же работу по-разному.
 
     **Длина отрезка, а не «N отрезков»** (ТЗ Кирилла, 04.12.2026):
     «3 отрезков» ничего не говорит о том, что именно делать, а «3×1600 м»
     говорит. Отдых — в скобках, если он задан.
     """
-    distance_km = 0.0
-    reps = 0
-    rep_volume = 0.0
-    rep_volume_min = 0.0
-    rest_min = 0.0
-    rest_m = 0.0
-    for step in workout.steps:
-        focus_value = step.focus_value or {}
-        is_rep = bool(focus_value.get("set_reps"))
-        if step.target_type.value == "distance":
-            distance_km += float(step.target_value)
-        if is_rep and step.role.value == "work" and not rep_volume and not rep_volume_min:
-            # Первый рабочий шаг сета — сама работа: по нему объём
-            # отрезка. Не по номеру блока: номер есть не всегда, а
-            # рабочий шаг в сете всегда один и тот же по объёму.
-            if step.target_type.value == "distance":
-                rep_volume = float(step.target_value)
-            else:
-                rep_volume_min = float(step.target_value)
-        if step.role.value == "rest":
-            # Отдых — по роли шага: он не обязан нести `set_reps`, а
-            # в плане сета он идёт отдельным шагом.
-            if step.target_type.value == "time":
-                rest_min = max(rest_min, float(step.target_value))
-            else:
-                rest_m = max(rest_m, float(step.target_value))
-        if is_rep:
-            reps = int(focus_value["set_reps"])
-    if reps:
-        if rep_volume:
-            label = f"{reps}×{int(round(rep_volume))} м"
-        elif rep_volume_min:
-            label = f"{reps}×{int(round(rep_volume_min))} мин"
-        else:
-            label = f"{reps} отрезков"
-        if rest_min:
-            label += f" (отдых {_minutes_label(rest_min)})"
-        elif rest_m:
-            label += f" (отдых {int(round(rest_m))} м)"
+    label = work_spec_of(workout, with_rest=True)
+    if label:
         return label
-    if distance_km >= 1000:
-        return f"{distance_km / 1000:.0f} км"
-    if distance_km > 0:
-        return f"{distance_km:.0f} м"
     objective = workout.objective or {}
     return str(objective.get("name") or workout.kind or "")
 
@@ -1895,6 +1855,10 @@ def _athlete_dict(container: AppContainer) -> dict[str, Any]:
         "ftp_w": profile.ftp_w,
         # Сколько беговых сессий в неделю — форма спортсмена.
         "runs_per_week": profile.runs_per_week,
+        # Сколько качественных работ в неделю. В книге их бывает три,
+        # а в неделе спортсмена мест может не хватать: тогда берутся
+        # первые по приоритету (T1, T2, T3).
+        "quality_per_week": profile.quality_per_week,
     }
 
 

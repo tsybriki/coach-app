@@ -528,6 +528,43 @@ class WeekPlanner:
             result.append(replace(recipe, sets=new_sets))
         return result
 
+    def _quality_limit(self) -> int:
+        """Сколько качественных работ помещается в неделю.
+
+        Профиль атлета — сколько у него тяжёлых дней в неделю. В книге
+        неделя программы может содержать три качественные работы (T1, T2,
+        T3), а мест в неделе спортсмена может не хватать.
+
+        Ноль в профиле — ограничения нет: берутся все работы недели.
+        """
+        return max(self._athlete.quality_per_week, 0)
+
+    def _selected_recipes(self, recipes: list[WorkoutRecipe],
+                           data: WeekPlanInput) -> list[WorkoutRecipe]:
+        """Качественные работы недели — по приоритету T1 → T2 → T3.
+
+        Порядок рецептов в справочнике — это порядок колонок таблицы
+        Дэниэлса: T1, T2, T3. Если в неделе спортсмена помещается меньше
+        работ, лишней уходит **последняя**: первая (T1) — главная работа
+        недели, и терять её молча нельзя.
+
+        Гонка — не работа: она событие недели, и в лимит не входит.
+        """
+        limit = self._quality_limit()
+        if limit <= 0:
+            return recipes
+        selected: list[WorkoutRecipe] = []
+        quality_count = 0
+        for recipe in recipes:
+            if not recipe.is_quality:
+                selected.append(recipe)
+                continue
+            if quality_count >= limit:
+                continue
+            quality_count += 1
+            selected.append(recipe)
+        return selected
+
     def _scaled_recipes(self, data: WeekPlanInput) -> list[WorkoutRecipe]:
         """Рецепты недели, подчинённые ограничениям по объёму.
 
@@ -542,11 +579,22 @@ class WeekPlanner:
         if not recipes or data.run_km <= 0:
             return recipes
 
+        # Отбор по числу качественных работ — до подгонки объёма: работа,
+        # которая в неделю не попала, объёма недели не занимает.
+        recipes = self._selected_recipes(recipes, data)
+
         entry = self._plan.week(*self._plan_position(data))
         if entry is None or not entry.caps:
             return recipes
         pace_by_zone = self._paces.pace_by_zone(self._athlete.vdot)
-        return apply_week_caps(recipes, entry.caps, data.run_km, pace_by_zone)
+        # Пределы, заданные долей времени, считаются от времени бега
+        # недели: «П-темп — не более 10 % недельного времени».
+        week_min = sum(
+            target.duration_min for target in data.targets
+            if target.sport is Sport.RUN
+        )
+        return apply_week_caps(recipes, entry.caps, data.run_km,
+                               pace_by_zone, week_min)
 
     def _program_position(self, data: WeekPlanInput) -> tuple[int, int]:
         """Неделя программы для недели сезона."""

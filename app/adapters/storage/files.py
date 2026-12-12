@@ -320,6 +320,7 @@ class FileStorage:
             form=data.get("form"),
             ftp_w=float(ftp) if ftp else None,
             runs_per_week=int(data.get("runs_per_week", 0) or 0),
+            quality_per_week=int(data.get("quality_per_week", 0) or 0),
         )
 
     def update_athlete(self, athlete: Athlete) -> None:
@@ -334,6 +335,7 @@ class FileStorage:
             "form": athlete.form,
             "ftp_w": athlete.ftp_w,
             "runs_per_week": athlete.runs_per_week,
+            "quality_per_week": athlete.quality_per_week,
         })
 
     # ---------------------------------------------------------- низкий уровень: правила

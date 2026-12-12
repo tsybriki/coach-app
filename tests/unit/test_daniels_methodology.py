@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -18,6 +19,8 @@ from app.domain.methodology import (
     ZONE_INTERVAL,
     ZONE_REPETITION,
     ZONE_THRESHOLD,
+    PhaseWeek,
+    WorkoutRecipe,
     apply_week_caps,
     athlete_zone_for,
     build_progression_steps,
@@ -210,13 +213,13 @@ def test_recipe_volume_counts_minimum_reps(plan):
 
     Неделя 7 фазы II: серия «200 м Пв, 200 м трусцой, 200 м Пв, 200 м
     трусцой, 400 м Пв, 400 м трусцой» — в зоне R это 800 м на серию.
-    Число серий — 4 (считается по объёму недели, см.
-    `test_week7_structure.py`), значит 3200 м.
+    Число серий в справочнике — 5 (считается по объёму недели, см.
+    `test_week7_structure.py`), значит 4000 м.
     """
     entry = plan.week(2, 7)
     r_recipe = next(r for r in entry.recipes if r.kind == "R")
     volumes = recipe_zone_volume_m(r_recipe)
-    assert volumes[ZONE_REPETITION] == pytest.approx(3200.0)
+    assert volumes[ZONE_REPETITION] == pytest.approx(4000.0)
 
 
 def test_scale_recipe_cuts_reps_to_fit_limit(plan):
@@ -649,14 +652,24 @@ def test_program_week_beyond_program_is_none(plan):
 # ------------------------------------------------------------------ прогрессия
 
 
+def _acc_recipe(distance_m: float = 3200.0) -> WorkoutRecipe:
+    """Бег с ускорением: 3200 м, темп растёт на 5 с на 400 м."""
+    return WorkoutRecipe(
+        kind="ACC",
+        label="Бег с ускорением",
+        distance_m=distance_m,
+        pace_growth_sec_per_400m=5.0,
+        final_zone=ZONE_INTERVAL,
+    )
+
+
 def test_progression_builds_laps_with_growing_pace(athlete, paces, plan):
     """Бег с ускорением: отрезки по 400 м, темп растёт.
 
     Правило Дэниэлса: «темп увеличивается на 5 с на 400 м, последние 400 м —
-    примерно в интервальном темпе». Неделя 20 фазы IV: 3200 м — 8 отрезков.
+    примерно в интервальном темпе». 3200 м — 8 отрезков.
     """
-    entry = plan.week(4, 20)
-    acc = next(r for r in entry.recipes if r.kind == "ACC")
+    acc = _acc_recipe()
     assert acc.distance_m == 3200.0
     assert acc.pace_growth_sec_per_400m == 5.0
 
@@ -678,8 +691,7 @@ def test_progression_builds_laps_with_growing_pace(athlete, paces, plan):
 
 def test_progression_sums_to_total_distance(athlete, paces, plan):
     """Сумма отрезков прогрессии = вся дистанция."""
-    entry = plan.week(4, 20)
-    acc = next(r for r in entry.recipes if r.kind == "ACC")
+    acc = _acc_recipe()
     steps = build_progression_steps(
         acc, paces.pace_by_zone(48), athlete,
         acc.distance_m, acc.pace_growth_sec_per_400m, acc.final_zone,
@@ -692,7 +704,10 @@ def test_progression_sums_to_total_distance(athlete, paces, plan):
 
 def test_planner_includes_acceleration_run(athlete, paces, plan):
     """Бег с ускорением попадает в неделю с шагами."""
-    planner = make_planner(athlete, paces, plan)
+    acc_plan = replace(plan, weeks=(PhaseWeek(
+        phase=4, week=20, recipes=(_acc_recipe(),),
+    ),))
+    planner = make_planner(athlete, paces, acc_plan)
     week = planner.build_from(WeekPlanInput(
         season_week=20,
         week_start=date(2026, 10, 25),

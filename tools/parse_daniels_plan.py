@@ -83,7 +83,17 @@ def parse_segment(token: str) -> dict[str, Any]:
 
 
 def _parse_single(token: str) -> dict[str, Any]:
-    """'3200m@T~10-12min@T' → одна работа, выраженная двумя способами."""
+    """'3200m@T~10-12min@T' → одна работа, выраженная двумя способами.
+
+    **Первая форма — задание.** «~» = эквивалент, а не альтернатива:
+    «20 мин в П-темпе (= 6400 м)» — это двадцать минут по П-темпу, а
+    6400 м — пересчёт книги для элитного бегуна. Считать по второй форме
+    значит взять чужую дистанцию: у атлета с темпом 4:20/км двадцать минут
+    П-темпа — это 4,6 км, а не 6,4.
+
+    Поэтому форма после «~» не записывается: объём работы считается по
+    тому, что задано первым.
+    """
     parts = token.split("~")
     zone = ""
     distance_m: float | None = None
@@ -94,14 +104,17 @@ def _parse_single(token: str) -> dict[str, Any]:
             amount, zone = part.rsplit("@", 1)
             zone = zone.strip()
             dist, mins, secs = parse_amount(amount.strip())
-            distance_m = dist if dist is not None else distance_m
-            minutes = mins if mins is not None else minutes
-            seconds = secs if secs is not None else seconds
         else:
             dist, mins, secs = parse_amount(part.strip())
-            distance_m = dist if dist is not None else distance_m
-            minutes = mins if mins is not None else minutes
-            seconds = secs if secs is not None else seconds
+        # Задаёт **первая** форма, и задаёт целиком: «20 мин (= 6400 м)»
+        # — это двадцать минут, а не двадцать минут и 6400 метров.
+        if distance_m is None and minutes is None and seconds is None:
+            if dist is not None:
+                distance_m = dist
+            elif mins is not None:
+                minutes = mins
+            elif secs is not None:
+                seconds = secs
     return {
         "zone": zone,
         "distance_m": distance_m,
@@ -149,9 +162,16 @@ def parse_body(body: str) -> dict[str, Any]:
     5-6 повторов, каждый из которых состоит из двух 200-метровых отрезков
     и 200 м лёгкого бега. Вложенный набор разворачивается в
     последовательность сегментов, иначе объём в зоне посчитать нельзя.
+
+    **Порядок кусков сохраняется.** Если в теле есть и наборы, и одиночные
+    куски, одиночные становятся наборами с одним повтором: иначе они
+    встанут после наборов, а в Плане Б одиночный кусок стоит первым
+    («45 мин П-темпа + 6 × (200 м Пв + 200 м Л)» — сорок пять минут идут
+    первыми, и менять их местами нельзя).
     """
     sets: list[dict[str, Any]] = []
     flat: list[dict[str, Any]] = []
+    blocks: list[tuple[str, Any]] = []
     parts = split_top(body)
     index = 0
     while index < len(parts):
@@ -173,16 +193,35 @@ def parse_body(body: str) -> dict[str, Any]:
             if index + 1 < len(parts) and _is_rest(parts[index + 1]):
                 segments.append(parse_segment(parts[index + 1]))
                 index += 1
-            sets.append({
+            block = {
                 "reps_min": low,
                 "reps_max": high,
                 "segments": segments,
                 "label": set_label(low, high, segments),
-            })
+            }
+            sets.append(block)
+            blocks.append(("set", block))
             index += 1
             continue
-        flat.append(parse_segment(part))
+        segment = parse_segment(part)
+        flat.append(segment)
+        blocks.append(("flat", segment))
         index += 1
+    if sets and flat:
+        # Смешанное тело: одиночные куски — наборы с одним повтором,
+        # чтобы порядок кусков не потерялся.
+        sets = []
+        flat = []
+        for kind, item in blocks:
+            if kind == "set":
+                sets.append(item)
+                continue
+            sets.append({
+                "reps_min": 1,
+                "reps_max": 1,
+                "segments": [item],
+                "label": set_label(1, 1, [item]),
+            })
     return {"sets": sets, "flat": flat}
 
 
@@ -386,25 +425,34 @@ def parse(text: str) -> dict[str, Any]:
             continue
 
         if kind == "cap":
-            # cap <ЗОНА> <доля> [<потолок_км>] [t<допуск>]
+            # cap <ЗОНА> <доля> [<потолок_км>] [of_time] [t<допуск>]
             #
-            # Потолок и допуск — необязательные. Допуск помечен
+            # Потолок, основа и допуск — необязательные. Допуск помечен
             # префиксом «t», чтобы его не спутать с потолком: оба —
             # числа рядом.
+            #
+            # **Основа доли** — от чего считается: `of_distance` (по
+            # умолчанию, доля недельного километража) или `of_time`
+            # (доля недельного времени бега). Разные зоны считаются по
+            # разному: предел повторного темпа — доля километров, а
+            # предел порогового — доля времени, иначе «40 мин П-темпа»
+            # (это 16 % недельных километров) никогда бы не влезло в
+            # 10 % и работа выпадала из недели.
             cap_parts = body.split()
             zone = cap_parts[0]
             fraction = float(cap_parts[1])
             ceiling_km: float | None = None
             tolerance = 1.0
-            if len(cap_parts) > 2:
-                token = cap_parts[2]
-                if token.startswith("t"):
-                    # «R 0.05 t1.2» — сразу допуск, потолка нет.
+            basis = "distance"
+            for token in cap_parts[2:]:
+                if token.startswith("t") and token[1:]:
                     tolerance = float(token[1:])
+                elif token == "of_time":
+                    basis = "time"
+                elif token == "of_distance":
+                    basis = "distance"
                 else:
                     ceiling_km = float(token)
-                    if len(cap_parts) > 3 and cap_parts[3].startswith("t"):
-                        tolerance = float(cap_parts[3][1:])
             entry = weeks.setdefault(key, {"phase": phase, "week": week,
                                            "sessions": [], "caps": []})
             entry["caps"].append({
@@ -412,6 +460,7 @@ def parse(text: str) -> dict[str, Any]:
                 "fraction_of_week": fraction,
                 "ceiling_km": ceiling_km,
                 "tolerance": tolerance,
+                "basis": basis,
             })
             continue
 

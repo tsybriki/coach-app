@@ -131,6 +131,7 @@ def load_plan(reference_dir: Path) -> MethodPlan:
                     fraction_of_week=float(c["fraction_of_week"]),
                     ceiling_km=c.get("ceiling_km"),
                     tolerance=float(c.get("tolerance", 1.0)),
+                    basis=str(c.get("basis", "distance")),
                 )
                 for c in entry.get("caps", [])
             )
