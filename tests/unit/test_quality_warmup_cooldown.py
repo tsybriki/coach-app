@@ -270,14 +270,28 @@ def test_interval_rest_between_reps(plan, paces, athlete):
 
 
 def test_rest_is_in_easy_zone(plan, paces, athlete):
-    """Отдых — в лёгкой зоне, а не в рабочей."""
+    """Отдых и трусца — не в рабочей зоне.
+
+    Трусца — это бег, и она идёт в лёгкой зоне; отдых без бега — не бег
+    вовсе, у него нет ни зоны, ни пульса: стоя.
+    """
     recipe = recipe_of(plan, 2, 9, "T")
     steps = steps_of(recipe, paces, athlete)
 
-    for step in steps:
-        if step.role is StepRole.REST:
-            zone = (step.focus_value or {}).get("zone")
-            assert zone == "Z2", "отдых — в лёгкой зоне"
+    rests = [s for s in steps if s.role is StepRole.REST]
+    assert rests, "в работе есть пауза"
+    for step in rests:
+        focus_value = step.focus_value or {}
+        if focus_value.get("pause") == "rest":
+            assert focus_value.get("zone") is None, (
+                "у отдыха без бега нет зоны пульса"
+            )
+            assert "hr_target" not in focus_value, (
+                "у отдыха без бега нет пульса"
+            )
+        else:
+            zone = focus_value.get("zone")
+            assert zone == "Z2", "трусца — в лёгкой зоне"
 
 
 # ------------------------------------------------------------------ инвариант

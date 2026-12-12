@@ -48,6 +48,17 @@ ZONE_FULL = {
     "R": "повторный темп",
 }
 
+# Виды пауз в языке справочника.
+#
+# Пауза в книге бывает трёх видов, и они считаются по-разному:
+# «E» — лёгкий бег (по темпу E), «jog» — восстановительная трусца (бег на
+# месте, по стадионной таблице), «rest» — отдых без бега (метров нет).
+# Зона у всех трёх одна — лёгкая; различается вид, а не темп.
+PAUSE_ZONES = {
+    "jog": ("E", "jog"),
+    "rest": ("E", "rest"),
+}
+
 
 # ------------------------------------------------------------------ разбор кусков
 
@@ -115,12 +126,18 @@ def _parse_single(token: str) -> dict[str, Any]:
                 minutes = mins
             elif secs is not None:
                 seconds = secs
-    return {
+    segment = {
         "zone": zone,
         "distance_m": distance_m,
         "minutes": minutes,
         "seconds": seconds,
     }
+    # Вид паузы: в языке справочника это «@jog» и «@rest», а в модели —
+    # зона E плюс вид паузы.
+    pause = PAUSE_ZONES.get(zone)
+    if pause:
+        segment["zone"], segment["pause"] = pause
+    return segment
 
 
 def split_top(body: str) -> list[str]:
@@ -281,7 +298,13 @@ def segment_label(segment: dict[str, Any]) -> str:
         amount = f"{int(segment['seconds'])}с"
     else:
         amount = "?"
-    zone = ZONE_NAMES.get(segment.get("zone", ""), segment.get("zone", ""))
+    pause = segment.get("pause")
+    if pause == "jog":
+        zone = "трусца"
+    elif pause == "rest":
+        zone = "отдых"
+    else:
+        zone = ZONE_NAMES.get(segment.get("zone", ""), segment.get("zone", ""))
     return f"{amount} {zone}"
 
 

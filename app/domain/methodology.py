@@ -33,6 +33,18 @@ ZONE_THRESHOLD = "T"
 ZONE_INTERVAL = "I"
 ZONE_REPETITION = "R"
 
+# Виды пауз внутри работы. Пауза — это не зона пульса: зона у неё одна
+# (лёгкая), а вид отвечает за то, считается ли пауза бегом.
+PAUSE_JOG = "jog"      # восстановительная трусца — бег на месте
+PAUSE_REST = "rest"    # отдых без бега: стоя или шагом
+
+# Как пауза выглядит на экране и в отчёте. «Трусца» — не зона пульса:
+# это про вид бега, а не про темп.
+PAUSE_LABELS = {
+    PAUSE_JOG: "трусца",
+    PAUSE_REST: "отдых",
+}
+
 # Темп лёгкого бега — «E» текущей формы плюс 12 секунд на километр.
 #
 # Не «E» из таблицы Дэниэлса: «E» — это верх лёгкой зоны. Бег в нём
@@ -196,6 +208,10 @@ class RecipeSegment:
     прогрессии: «бег с ускорением — темп растёт на 5 с на 400 м». Само
     смещение хранится в правилах, а не в домене: правило говорит «5 с на
     400 м», перевод в секунды на километр — дело движка.
+
+    `pause` — вид паузы (`jog` — трусца, `rest` — отдых без бега). Зона у
+    паузы всегда лёгкая, а вид решает, считается ли пауза бегом: трусца —
+    да и по стадионной таблице, отдых — нет.
     """
 
     zone: str
@@ -204,9 +220,10 @@ class RecipeSegment:
     seconds: float | None = None
     alternatives: tuple[RecipeSegment, ...] = ()
     pace_offset_sec: float = 0.0
+    pause: str | None = None
 
     def label(self) -> str:
-        """«200м Пв» / «2мин И»."""
+        """«200м Пв» / «2мин И» / «200м трусца»."""
         if self.distance_m:
             amount = f"{int(self.distance_m)}м"
         elif self.minutes:
@@ -215,6 +232,10 @@ class RecipeSegment:
             amount = f"{int(self.seconds)}с"
         else:
             amount = "?"
+        if self.pause == PAUSE_JOG:
+            return f"{amount} трусца"
+        if self.pause == PAUSE_REST:
+            return f"{amount} отдых"
         return f"{amount} {ZONE_NAMES.get(self.zone, self.zone)}"
 
 
@@ -678,6 +699,21 @@ def segment_duration_min(segment: RecipeSegment,
     return (distance_m / 1000.0) * pace / 60.0
 
 
+def jog_distance_m(minutes: float) -> float:
+    """Стадионная дистанция трусцы по времени.
+
+    Трусца внутри работы — это бег на месте: сколько метров набежал за
+    паузу, решает не темп, а время. Ориентир — стадион: полминуты — сто
+    метров, минута-две — двести, три минуты — четыреста, четыре — шесть
+    сотен (Кирилл, 12.12.2026). Вне таблицы — по 200 м на минуту, с
+    округлением до сотни метров.
+    """
+    table = {0.5: 100.0, 1.0: 200.0, 2.0: 200.0, 3.0: 400.0, 4.0: 600.0}
+    if minutes in table:
+        return table[minutes]
+    return round(minutes * 200.0 / 100.0) * 100.0
+
+
 def segment_distance_m(segment: RecipeSegment,
                        pace_by_zone: dict[str, float]) -> float:
     """Сколько метров даёт кусок работы.
@@ -692,12 +728,25 @@ def segment_distance_m(segment: RecipeSegment,
     П-темпе (= 6400 м)» — это двадцать минут по П-темпу, а 6400 м —
     пересчёт книги для элитного бегуна. По дистанции книги объём
     завышается на треть, и работа выпадает из недели целиком.
+
+    **У паузы свой счёт.** Трусца (`jog`) — это бег: заданная дистанция
+    берётся как есть, а заданное время переводится в стадионную
+    дистанцию. Отдых без бега (`rest`) — не бег вовсе, его дистанция
+    ноль. Лёгкий бег (`E`) считается по темпу E, как и раньше.
     """
+    if segment.pause == PAUSE_REST:
+        return 0.0
     minutes = 0.0
     if segment.minutes:
         minutes = float(segment.minutes)
     elif segment.seconds:
         minutes = float(segment.seconds) / 60.0
+    if segment.pause == PAUSE_JOG:
+        if segment.distance_m:
+            return float(segment.distance_m)
+        if minutes <= 0:
+            return 0.0
+        return jog_distance_m(minutes)
     if minutes <= 0:
         return float(segment.distance_m or 0.0)
     pace = pace_by_zone.get(segment.zone)
@@ -1048,7 +1097,15 @@ def build_steps(recipe: WorkoutRecipe,
             pace = easy_pace_sec(pace_by_zone) or EASY_PACE_SEC_PER_KM
         if pace is not None:
             pace = pace + pace_offset_sec
-        if athlete_zone:
+        if segment.pause:
+            # Вид паузы — отдельное слово, а не зона: трусца и отдых
+            # считаются по-разному, и на экране видно, что это пауза.
+            focus_value["pause"] = segment.pause
+            focus_value["pause_label"] = PAUSE_LABELS[segment.pause]
+        if segment.pause == PAUSE_REST:
+            # Отдых без бега: ни зоны, ни пульса, ни темпа — стоя.
+            focus = FocusType.NONE
+        elif athlete_zone:
             focus = FocusType.HR
             focus_value["zone"] = athlete_zone
             hr_target = zone_hr_target(segment.zone, athlete)

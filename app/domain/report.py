@@ -305,20 +305,32 @@ def _step_amount(step: Step) -> str:
 
 
 def _step_part(step: Step) -> str:
-    """Кусок работы с зоной: «200 м Пв», «3 мин И»."""
+    """Кусок работы с зоной: «200 м Пв», «3 мин И», «200 м трусца»."""
     amount = _step_amount(step)
-    zone = (step.focus_value or {}).get("daniels_zone")
+    focus_value = step.focus_value or {}
+    pause_label = focus_value.get("pause_label")
+    if pause_label:
+        return f"{amount} {pause_label}"
+    zone = focus_value.get("daniels_zone")
     if not zone:
         return amount
     return f"{amount} {ZONE_NAMES.get(str(zone), zone)}"
 
 
 def _rest_suffix(workout: Workout) -> str:
-    """Отдых сета — «отдых 1 мин», «отдых 400 м»."""
+    """Отдых сета — «отдых 1 мин», «отдых 400 м», «трусца 400 м».
+
+    У паузы своё слово: трусца — это бег, а не отдых, и в подписи видно,
+    что именно атлет делал между повторами.
+    """
     rests = [s for s in workout.steps if s.role is StepRole.REST]
     if not rests:
         return ""
     rest = max(rests, key=lambda s: float(s.target_value))
+    focus_value = rest.focus_value or {}
+    pause_label = focus_value.get("pause_label")
+    if pause_label:
+        return f"{pause_label} {_step_amount(rest)}"
     return f"отдых {_step_amount(rest)}"
 
 

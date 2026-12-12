@@ -74,6 +74,7 @@ def _segment_from_dict(data: dict[str, Any]) -> RecipeSegment:
         minutes=data.get("minutes"),
         seconds=data.get("seconds"),
         alternatives=alternatives,
+        pause=data.get("pause"),
     )
 
 

@@ -34,6 +34,18 @@
 #   3200m@T~10-12min@T — 3200 м в зоне T (то же, что 10-12 мин)
 #   « il » внутри скобок — альтернативный вариант (например 3 мин И или 800 м И)
 #
+# ПАУЗЫ: у паузы зона одна (лёгкая), а вид — свой:
+#   200m@E              — лёгкий бег: дистанция по темпу E
+#   200m@jog            — восстановительная трусца: бег на месте
+#   3min@jog            — трусца: по стадионной таблице (3 мин → 400 м)
+#   1min@rest           — отдых без бега: метров нет
+#
+# Трусца и отдых различаются по счёту: трусца — это бег (200 м, 400 м,
+# 800 м как заданы; по времени — стадионная таблица: 30 с → 100 м,
+# 1-2 мин → 200 м, 3 мин → 400 м, 4 мин → 600 м), отдых — это не бег
+# вовсе, его дистанция ноль. На экране и в отчёте пауза называется своим
+# словом («трусца», «отдых»), а не буквой зоны.
+#
 # «~» — эквивалент, а не альтернатива: **первая форма и есть задание**.
 # «20 мин в П-темпе (= 6400 м)» — это двадцать минут по П-темпу, а 6400 м —
 # пересчёт книги для элитного бегуна. Считать по второй форме — значит
@@ -85,9 +97,9 @@ P1 6 note | 7 дней в неделю Л-темп. Один Д-забег. 6-8 
 #
 # Перед каждой работой — разминка минимум 3 км, после — заминка минимум
 # 1 км. Разминка и заминка идут в лёгком темпе.
-P2 7 R | 5-6x(200m@R + 200m@E + 200m@R + 200m@E + 400m@R + 400m@E) reps_by_volume
-P2 7 T | 5-6x(1600m@T + 1min@E)
-P2 7 I | 5-6x(2min@I + 1min@E + 1min@I + 30s@E + 30s@I + 30s@E) reps_by_volume
+P2 7 R | 5-6x(2x(200m@R + 200m@jog) + 1x(400m@R + 400m@jog)) reps_by_volume
+P2 7 T | 5-6x(1600m@T + 1min@rest)
+P2 7 I | 5-6x(2min@I + 1min@jog + 1min@I + 30s@jog + 30s@I + 30s@jog) reps_by_volume
 P2 7 warmup | 3
 P2 7 cooldown | 1
 # Допуск к пределу (третий параметр cap) — во сколько раз доля может быть
@@ -103,29 +115,29 @@ P2 7 cooldown | 1
 P2 7 cap | R 0.05 t1.2
 P2 7 cap | I 0.08 10 t1.05
 P2 7 cap | T 0.10 of_time
-P2 8 R | 10-12x(400m@R + 400m@E)
+P2 8 R | 10-12x(400m@R + 400m@jog)
 P2 8 T | 40min@T
 P2 8 cap | R 0.05
 P2 8 cap | T 0.10 of_time
-P2 9 R | 4x(200m@R + 200m@E) + 2x(400m@R + 400m@E) + 1x(800m@R + 800m@E) + 2x(400m@R + 400m@E) + 4x(200m@R + 200m@E)
-P2 9 T | 3x(3200m@T~10-12min@T) + 2min@E
-P2 9 I | 5-6x(3min@I il 800m@I il 1000m@I il 1200m@I) + 3min@E
+P2 9 R | 4x(200m@R + 200m@jog) + 2x(400m@R + 400m@jog) + 1x(800m@R + 800m@jog) + 2x(400m@R + 400m@jog) + 4x(200m@R + 200m@jog)
+P2 9 T | 3x(3200m@T~10-12min@T) + 2min@rest
+P2 9 I | 5-6x(3min@I il 800m@I il 1000m@I il 1200m@I) + 3min@jog
 P2 9 RACE | -
 P2 9 cap | R 0.05
 P2 9 cap | I 0.08 10
 P2 9 cap | T 0.10 of_time
-P2 10 R | 4x(200m@R + 200m@E + 200m@R + 400m@E + 800m@R + 400m@E)
+P2 10 R | 4x(200m@R + 200m@jog + 200m@R + 400m@jog + 800m@R + 400m@jog)
 P2 10 T | 40min@T
 P2 10 RACE | -
 P2 10 cap | R 0.05
 P2 10 cap | T 0.10 of_time
-P2 11 R | 10-12x(400m@R + 400m@E)
+P2 11 R | 10-12x(400m@R + 400m@jog)
 P2 11 T | 15min@T~4800m + 3min@E + 10min@T~3200m + 2min@E + 5min@T~1600m
-P2 11 I | 5-6x(2min@I + 1min@E + 1min@I + 30s@E + 30s@I + 30s@E) reps_by_volume
+P2 11 I | 5-6x(2min@I + 1min@jog + 1min@I + 30s@jog + 30s@I + 30s@jog) reps_by_volume
 P2 11 cap | R 0.05
 P2 11 cap | I 0.08 10
 P2 11 cap | T 0.10 of_time
-P2 12 R | 4x(200m@R + 200m@E + 200m@R + 400m@E + 800m@R + 400m@E)
+P2 12 R | 4x(200m@R + 200m@jog + 200m@R + 400m@jog + 800m@R + 400m@jog)
 P2 12 T | 45min@T
 P2 12 T2 | 20min@T~6400m + 4min@E + 15min@T~4800m + 3min@E + 10min@T~3200m + 2min@E + 5min@T~1600m
 P2 12 RACE | -
@@ -133,40 +145,40 @@ P2 12 cap | R 0.05
 P2 12 cap | T 0.10 of_time
 
 # ---------------------------------------------------------------- Фаза III
-P3 13 I | 4-5x(5min@I il 1200m@I il 1600m@I) + 3-4min@E
-P3 13 T | 3x(1600m@T~10-12min@T) + 2min@E
-P3 13 I2 | 2min@I + 1min@E + 1min@I + 30s@E + 30s@I + 30s@E
+P3 13 I | 4-5x(5min@I il 1200m@I il 1600m@I) + 3-4min@jog
+P3 13 T | 3x(1600m@T~10-12min@T) + 2min@rest
+P3 13 I2 | 2min@I + 1min@jog + 1min@I + 30s@jog + 30s@I + 30s@jog
 P3 13 cap | I 0.08 10
 P3 13 cap | T 0.10 of_time
-P3 14 I | 4-5x(5min@I il 1200m@I il 1600m@I) + 3-4min@E
+P3 14 I | 4-5x(5min@I il 1200m@I il 1600m@I) + 3-4min@jog
 P3 14 T | 40min@T
-P3 14 R | 10-12x(400m@R + 400m@E)
+P3 14 R | 10-12x(400m@R + 400m@jog)
 P3 14 RACE | -
 P3 14 cap | I 0.08 10
 P3 14 cap | R 0.05
 P3 14 cap | T 0.10 of_time
-P3 15 I | 2min@I + 1min@E + 1min@I + 30s@E + 30s@I + 30s@E
-P3 15 T | 3-5x(3200m@T~10min@T) + 2min@E
+P3 15 I | 2min@I + 1min@jog + 1min@I + 30s@jog + 30s@I + 30s@jog
+P3 15 T | 3-5x(3200m@T~10min@T) + 2min@rest
 P3 15 RACE | -
-P3 15 R2 | 4x(200m@R + 200m@E) + 3x(1000m@I + 2min@E) + 4x(400m@R + 400m@E)
+P3 15 R2 | 4x(200m@R + 200m@jog) + 3x(1000m@I + 2min@jog) + 4x(400m@R + 400m@jog)
 P3 15 cap | I 0.08 10
 P3 15 cap | T 0.10 of_time
-P3 16 I | 3x(1600m@I il 1200m@I) + 4min@E + 3x(1000m@I il 800m@I) + 2min@E
+P3 16 I | 3x(1600m@I il 1200m@I) + 4min@jog + 3x(1000m@I il 800m@I) + 2min@jog
 P3 16 T | 15min@T~4800m + 3min@E + 10min@T~3200m + 2min@E + 5min@T~1600m
 P3 16 RACE | -
-P3 16 R | 4x(200m@R + 200m@E) + 2x(400m@R + 400m@E) + 1x(800m@R + 800m@E) + 2x(400m@R + 400m@E) + 4x(200m@R + 200m@E)
+P3 16 R | 4x(200m@R + 200m@jog) + 2x(400m@R + 400m@jog) + 1x(800m@R + 800m@jog) + 2x(400m@R + 400m@jog) + 4x(200m@R + 200m@jog)
 P3 16 cap | R 0.05
 P3 16 cap | T 0.10 of_time
-P3 17 I | 4-5x(5min@I il 1200m@I il 1600m@I) + 3-4min@E
-P3 17 I2 | 4-5x(5min@I il 1200m@I il 1600m@I) + 3-4min@E
-P3 17 T | 7-10x(1600m@T~5min@T) + 1min@E
+P3 17 I | 4-5x(5min@I il 1200m@I il 1600m@I) + 3-4min@jog
+P3 17 I2 | 4-5x(5min@I il 1200m@I il 1600m@I) + 3-4min@jog
+P3 17 T | 7-10x(1600m@T~5min@T) + 1min@rest
 P3 17 RACE | -
 P3 17 cap | I 0.08 10
 P3 17 cap | T 0.10 of_time
-P3 18 I | 4-5x(5min@I il 1200m@I il 1600m@I) + 3-4min@E
+P3 18 I | 4-5x(5min@I il 1200m@I il 1600m@I) + 3-4min@jog
 P3 18 T | 20min@T~6400m + 4min@E + 15min@T~4800m + 3min@E + 10min@T~3200m + 2min@E + 5min@T~1600m
 P3 18 RACE | -
-P3 18 R | 10-12x(400m@R + 400m@E)
+P3 18 R | 10-12x(400m@R + 400m@jog)
 P3 18 cap | I 0.08 10
 P3 18 cap | R 0.05
 P3 18 cap | T 0.10 of_time
@@ -178,37 +190,37 @@ P3 18 cap | T 0.10 of_time
 #
 # Соревнование (RACE) — событие недели, а не тренировка: в плане недели его
 # нет, а на соревновательной неделе качественной работой будет тест.
-P4 19 T | 2x(3200m@T + 2min@E) + 3x(800m@I + 2min@E) + 3x(400m@R + 2min@E)
-P4 19 T2 | 4x(200m@R + 200m@E) + 4x(1000m@I + 2min@E) + 2x(400m@R + 400m@E)
+P4 19 T | 2x(3200m@T + 2min@jog) + 3x(800m@I + 2min@jog) + 3x(400m@R + 2min@jog)
+P4 19 T2 | 4x(200m@R + 200m@jog) + 4x(1000m@I + 2min@jog) + 2x(400m@R + 400m@jog)
 P4 19 RACE | -
 P4 19 cap | R 0.05
 P4 19 cap | I 0.08 10
 P4 19 cap | T 0.10 of_time
-P4 20 T | 20min@T + 3x(400m@R + 400m@E) + 2x(1600m@T + 1min@E)
-P4 20 T2 | 6x(200m@R + 200m@E) + 3x(1000m@I + 2min@E) + 3x(400m@R + 400m@E)
+P4 20 T | 20min@T + 3x(400m@R + 400m@jog) + 2x(1600m@T + 1min@rest)
+P4 20 T2 | 6x(200m@R + 200m@jog) + 3x(1000m@I + 2min@jog) + 3x(400m@R + 400m@jog)
 P4 20 RACE | -
 P4 20 cap | R 0.05
 P4 20 cap | I 0.08 10
 P4 20 cap | T 0.10 of_time
-P4 21 T | 2x(3200m@T + 2min@E) + 1x(800m@I + 2min@E) + 2x(400m@R + 400m@E) + 3200m@T
-P4 21 T2 | 45min@T + 6x(200m@R + 200m@E)
+P4 21 T | 2x(3200m@T + 2min@jog) + 1x(800m@I + 2min@jog) + 2x(400m@R + 400m@jog) + 3200m@T
+P4 21 T2 | 45min@T + 6x(200m@R + 200m@jog)
 P4 21 RACE | -
 P4 21 cap | R 0.05
 P4 21 cap | I 0.08 10
 P4 21 cap | T 0.10 of_time
-P4 22 T | 4x(200m@R + 200m@E) + 2x(400m@R + 400m@E) + 3x(1600m@T + 1min@E) + 1x(1000m@I + 400m@E) + 4x(200m@R + 200m@E)
-P4 22 T2 | 5-6x(1000m@I + 3min@E) + 4x(200m@R + 200m@E)
+P4 22 T | 4x(200m@R + 200m@jog) + 2x(400m@R + 400m@jog) + 3x(1600m@T + 1min@rest) + 1x(1000m@I + 400m@jog) + 4x(200m@R + 200m@jog)
+P4 22 T2 | 5-6x(1000m@I + 3min@jog) + 4x(200m@R + 200m@jog)
 P4 22 RACE | -
 P4 22 cap | R 0.05
 P4 22 cap | I 0.08 10
 P4 22 cap | T 0.10 of_time
-P4 23 T | 4x(1600m@T + 2min@E) + 6x(200m@R + 200m@E) + 1600m@T
-P4 23 T2 | 40min@T + 4x(200m@R + 200m@E)
+P4 23 T | 4x(1600m@T + 2min@jog) + 6x(200m@R + 200m@jog) + 1600m@T
+P4 23 T2 | 40min@T + 4x(200m@R + 200m@jog)
 P4 23 RACE | -
 P4 23 note | Соревнования — пятницы и субботы.
 P4 23 cap | R 0.05
 P4 23 cap | T 0.10 of_time
-P4 24 T | 4x(1200m@T + 2min@E) + 4x(200m@R + 200m@E)
+P4 24 T | 4x(1200m@T + 2min@jog) + 4x(200m@R + 200m@jog)
 P4 24 RACE | -
 P4 24 note | Целевое соревнование — пятница или суббота.
 P4 24 cap | R 0.05

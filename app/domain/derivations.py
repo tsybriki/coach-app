@@ -21,6 +21,7 @@ from app.domain.entities import (
     Workout,
 )
 from app.domain.enums import FactSource, Sport, TargetType
+from app.domain.methodology import PAUSE_JOG, PAUSE_REST, jog_distance_m
 
 
 def steps_distance_km(steps: list[Any]) -> float:
@@ -28,8 +29,11 @@ def steps_distance_km(steps: list[Any]) -> float:
 
     Шаг с расстоянием даёт километры прямо. Шаг со временем (2 мин в
     интервальном темпе) переводится в километры по темпу своей зоны —
-    иначе недельный объём считается неполно, а неделя выглядит короче,
+    иначе недельный объём считается неполным, а неделя выглядит короче,
     чем она есть.
+
+    У паузы свой счёт: трусца — бег на месте, её метры берутся из
+    стадионной таблицы, а отдых без бега метров не даёт вовсе.
     """
     total = 0.0
     for step in steps:
@@ -39,6 +43,12 @@ def steps_distance_km(steps: list[Any]) -> float:
         if step.target_type != TargetType.TIME:
             continue
         focus = step.focus_value or {}
+        pause = focus.get("pause")
+        if pause == PAUSE_REST:
+            continue
+        if pause == PAUSE_JOG:
+            total += jog_distance_m(float(step.target_value))
+            continue
         pace = _pace_sec_from_focus(focus)
         if not pace:
             continue

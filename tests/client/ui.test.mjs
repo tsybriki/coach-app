@@ -455,6 +455,47 @@ test('название сета не дублирует число повтор�
   assert.equal(reps, null, 'число повторов продублировано рядом с названием');
 });
 
+test('пауза показывается своим словом: трусца и отдых', async () => {
+  // Трусца — это бег, отдых — не бег: в обоих случаях на экране должно
+  // быть слово о виде паузы, а не код пульсовой зоны.
+  const steps = [
+    {
+      id: 'w1', role: 'work', sport: 'run', target_type: 'distance',
+      target_value: 3200, focus: 'hr',
+      focus_value: {set_reps: 3, set_blocks: 2, set_block: 1, zone: 'Z5'},
+      duration_min: 12, group: '3×3200м', round: 1,
+      label: null, notes: null,
+    },
+    {
+      id: 'r1', role: 'rest', sport: 'run', target_type: 'distance',
+      target_value: 200, focus: 'hr',
+      focus_value: {set_reps: 3, set_blocks: 2, set_block: 2,
+                    pause: 'jog', pause_label: 'трусца', zone: 'Z2'},
+      duration_min: 1.1, group: '3×3200м', round: 1,
+      label: null, notes: null,
+    },
+  ];
+  const week = {
+    ...WEEK,
+    workouts: [{
+      id: 'w-pause', request_id: 'r-pause', sport: 'run', kind: 'quality',
+      focus: 'Порог', objective: {name: 'Порог', day: 'ПН'},
+      duration_min: 40, distance_m: 9800, status: 'planned', actual_id: null,
+      steps,
+    }],
+  };
+  await loadApp({week});
+
+  openWeek();
+  click(document.querySelectorAll('.slot')[0]);
+  await waitFor(() => document.querySelector('.step-set'));
+
+  const blocks = [...document.querySelectorAll('.set-block')];
+  const jog = blocks.find((b) => b.textContent.includes('трусца'));
+  assert.ok(jog, 'в круге нет блока трусцы');
+  assert.ok(!jog.textContent.includes('Z2'), 'у трусцы показан код зоны');
+});
+
 test('структура набора: круги, а в круге — блоки работы и отдыха', async () => {
   // Набор «6 по 200 через 200»: шесть кругов, у каждого два блока —
   // работа (200 м по 3:35) и отдых (200 м по 5:30).

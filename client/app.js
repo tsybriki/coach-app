@@ -2946,7 +2946,10 @@ function renderSetBlock(step) {
     ? `${Math.round(step.target_value)} м`
     : `${Math.round(step.duration_min)} мин`;
   const pace = fv.pace_min_per_km ? ` @ ${escapeHtml(fv.pace_min_per_km)}/км` : '';
-  const zone = fv.zone ? ` ${escapeHtml(fv.zone)}` : '';
+  /* Вид паузы важнее зоны: «трусца» и «отдых» — не зона пульса. */
+  const zone = fv.pause_label
+    ? ` ${escapeHtml(fv.pause_label)}`
+    : (fv.zone ? ` ${escapeHtml(fv.zone)}` : '');
   const role = step.role === 'rest' ? 'отдых' : 'работа';
   return `<li class="set-block set-block-${escapeHtml(step.role)}">
       <span class="set-block-role">${escapeHtml(role)}</span>
@@ -2958,7 +2961,10 @@ function renderSetBlock(step) {
 /* Шаг внутри: зона, роль, объём, пульс, темп. */
 function renderSubStep(step) {
   const fv = step.focus_value || {};
-  const zone = fv.zone ? `<span class="step-zone">${escapeHtml(fv.zone)}</span>` : '';
+  /* Вид паузы важнее зоны: «трусца» и «отдых» — не зона пульса. */
+  const zone = fv.pause_label
+    ? `<span class="step-zone">${escapeHtml(fv.pause_label)}</span>`
+    : (fv.zone ? `<span class="step-zone">${escapeHtml(fv.zone)}</span>` : '');
   const role = step.label || ROLE_RU[step.role] || step.role;
 
   let value = '';
