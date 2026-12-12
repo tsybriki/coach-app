@@ -50,6 +50,7 @@ from app.domain.methodology import (
     build_steps,
     build_stride_steps,
     format_pace,
+    label_with_reps,
     recipe_zone_volume_m,
 )
 from app.domain.session_name import easy_pace_sec_per_km, session_name
@@ -523,7 +524,7 @@ class WeekPlanner:
                 reps_min=reps,
                 reps_max=reps,
                 segments=recipe_set.segments,
-                label=recipe_set.label,
+                label=label_with_reps(recipe_set.label, reps),
             ),) + recipe.sets[1:]
             result.append(replace(recipe, sets=new_sets))
         return result

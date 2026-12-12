@@ -20,6 +20,7 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -809,6 +810,20 @@ def _largest_in_zone(recipes: list[WorkoutRecipe], zone: str,
     return best
 
 
+def label_with_reps(label: str, reps: int) -> str:
+    """Название набора — с настоящим числом повторов.
+
+    Название из справочника («4×(200м Пв + 200м Л)») описывает книжную
+    серию. Когда число повторов меняется под объём недели, название
+    обязано меняться вместе с ним: иначе клиент покажет «4×» над двумя
+    кругами, и работа выглядит не такой, как она есть.
+    """
+    match = re.match(r"^\d+(?:-\d+)?×", label)
+    if not match:
+        return label
+    return f"{reps}×" + label[match.end():]
+
+
 def _set_zone_volume(recipe_set: RecipeSet, zone: str,
                      pace_by_zone: dict[str, float] | None) -> float:
     """Объём набора в зоне — с учётом повторов."""
@@ -859,7 +874,7 @@ def _shrink_recipe(recipe: WorkoutRecipe, zone: str,
                 reps_min=keep,
                 reps_max=min(recipe_set.reps_max, keep),
                 segments=recipe_set.segments,
-                label=recipe_set.label,
+                label=label_with_reps(recipe_set.label, keep),
             )
     # Добираем округлением: у самого объёмного набора убирается по одному
     # повтору, пока объём не влезет в предел.
@@ -881,7 +896,7 @@ def _shrink_recipe(recipe: WorkoutRecipe, zone: str,
             reps_min=keep,
             reps_max=min(recipe_set.reps_max, keep),
             segments=recipe_set.segments,
-            label=recipe_set.label,
+            label=label_with_reps(recipe_set.label, keep),
         )
 
     # Плоский список (куски без повторов) не сокращается: если объём в

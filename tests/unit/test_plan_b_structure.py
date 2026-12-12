@@ -259,3 +259,23 @@ def test_i65_equivalent_record_takes_first_form(plan):
         else minutes_blocks.flat[0]
     assert first.minutes == 20.0, "в записи двадцать минут П-темпа"
     assert first.distance_m is None, "дистанция книги не подставляется"
+
+
+def test_set_name_shows_actual_reps(athlete, paces, plan):
+    """Название набора — с настоящим числом повторов.
+
+    Предел объёма уменьшил книжные четыре серии недели 10 до двух, и
+    название «4×(200м Пв + 200м Л + …)» над двумя кругами вводило бы в
+    заблуждение: название обязано меняться вместе с числом повторов.
+    """
+    planner = make_planner(athlete, paces, plan)
+    week = _week(planner, 2, 10)
+    repeats = [w for w in week.workouts if w.kind == "r"]
+    assert repeats, "работа в повторном темпе есть в неделе"
+    groups = {s.group for s in repeats[0].steps if s.group}
+    assert groups, "у набора есть название"
+    for group in groups:
+        assert not group.startswith("4×"), (
+            f"название набора устарело: {group}"
+        )
+        assert group.startswith("2×"), f"название набора: {group}"
