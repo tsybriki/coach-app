@@ -23,11 +23,14 @@ from app.adapters.daniels import load_paces, load_plan
 from app.domain.entities import Athlete
 from app.domain.enums import StepRole
 from app.domain.methodology import (
+    JOG_PACE_OFFSET_SEC,
     PAUSE_JOG,
     PAUSE_REST,
     RecipeSegment,
     build_steps,
+    easy_pace_sec,
     jog_distance_m,
+    jog_pace_sec,
     segment_distance_m,
 )
 
@@ -220,6 +223,67 @@ def test_pause_kind_is_shown_in_work_spec(plan, paces, athlete):
     )
     spec = work_spec_of(workout, with_rest=True)
     assert "отдых" in spec, f"в подписи нет отдыха: {spec}"
+
+
+def test_i69_jog_pace_is_slower_than_easy_run(paces, athlete):
+    """I69: темп трусцы — восстановление, а не лёгкий бег.
+
+    Источника, который бы называл темп трусцы, нет: в легенде книги «бег
+    трусцой» — это «восстановление, лёгкий темп», отдельного темпа там
+    нет. Поэтому темп задан правилом: трусца медленнее лёгкого бега на
+    JOG_PACE_OFFSET_SEC (Кирилл, 12.12.2026: «6-6.20»).
+
+    При VDOT 49 лёгкий бег — 5:35, трусца — 6:05.
+    """
+    pace_by_zone = paces.pace_by_zone(athlete.vdot)
+    easy = easy_pace_sec(pace_by_zone)
+    jog = jog_pace_sec(pace_by_zone)
+    assert easy == 335.0, f"лёгкий бег {easy} с/км, а должно быть 335 (5:35)"
+    assert jog == 365.0, f"трусца {jog} с/км, а должно быть 365 (6:05)"
+    assert jog == easy + JOG_PACE_OFFSET_SEC
+    assert jog > easy, "трусца не может быть быстрее лёгкого бега"
+
+
+def test_i69_jog_step_shows_jog_pace(plan, paces, athlete):
+    """I69: в шаге трусцы — темп трусцы, и длительность с ним сходится.
+
+    «200 м @ 6:05» — это 39 секунд. Если длительность считать по
+    табличному темпу E, шаг покажет 37 секунд и карточка будет врать.
+    """
+    recipe = recipe_of(plan, 2, 10, "R")
+    steps = steps_of(recipe, paces, athlete)
+    jogs = [
+        s for s in steps
+        if (s.focus_value or {}).get("pause") == PAUSE_JOG
+    ]
+    assert jogs, "в работе есть трусца"
+    for step in jogs:
+        assert (step.focus_value or {}).get("pace_min_per_km") == "6:05", (
+            "у трусцы не тот темп"
+        )
+        expected = float(step.target_value) / 1000.0 * 365.0 / 60.0
+        assert step.duration_min == pytest.approx(expected, abs=0.02), (
+            "длительность трусцы не сходится с её темпом"
+        )
+
+
+def test_i69_easy_break_keeps_easy_pace(plan, paces, athlete):
+    """I69: перебивка лёгким бегом остаётся лёгким бегом.
+
+    Перебивка пороговой работы (2-4 мин) — это лёгкий бег, а не трусца:
+    темп у неё лёгкий, 5:35.
+    """
+    recipe = recipe_of(plan, 2, 11, "T")
+    steps = steps_of(recipe, paces, athlete)
+    breaks = [
+        s for s in steps
+        if s.role is StepRole.REST
+        and (s.focus_value or {}).get("pause") is None
+        and (s.focus_value or {}).get("zone")
+    ]
+    assert breaks, "в пороговой работе есть перебивка"
+    for step in breaks:
+        assert (step.focus_value or {}).get("pace_min_per_km") == "5:35"
 
 
 def test_jog_step_carries_pause_kind(plan, paces, athlete):

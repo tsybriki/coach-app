@@ -64,6 +64,20 @@ PAUSE_LABELS = {
 # отрезков и тестов не трогаем: там темп и есть содержание работы.
 EASY_PACE_OFFSET_SEC = 12.0
 
+# Трусца — восстановление, а не лёгкий бег.
+#
+# **Источника, который бы называл темп трусцы, нет.** В легенде книги
+# (OCR-текст, reference/daniels/raw_training_plan_19_1.txt) «бег трусцой»
+# — это «восстановление, лёгкий темп»: отдельного темпа там нет, в
+# таблице заданы только дистанции и время. Поэтому темп трусцы задан
+# правилом, а не выдуманным числом: трусца медленнее лёгкого бега на
+# JOG_PACE_OFFSET_SEC (Кирилл, 12.12.2026: «6-6.20» при лёгком 5:35 —
+# это +30 секунд на километр).
+#
+# Правило одно на все места, где встречается трусца: между повторами,
+# в перебивках интервальной работы, в составных работах Плана Б.
+JOG_PACE_OFFSET_SEC = 30.0
+
 
 def easy_pace_sec(pace_by_zone: dict[str, float]) -> float | None:
     """Темп лёгкого бега: «E» текущей формы плюс 12 секунд.
@@ -75,6 +89,30 @@ def easy_pace_sec(pace_by_zone: dict[str, float]) -> float | None:
     if easy is None:
         return None
     return easy + EASY_PACE_OFFSET_SEC
+
+
+def jog_pace_sec(pace_by_zone: dict[str, float]) -> float | None:
+    """Темп трусцы: лёгкий бег плюс запас на восстановление."""
+    easy = easy_pace_sec(pace_by_zone)
+    if easy is None:
+        return None
+    return easy + JOG_PACE_OFFSET_SEC
+
+
+def segment_pace_sec(segment: RecipeSegment,
+                     pace_by_zone: dict[str, float]) -> float | None:
+    """Темп куска работы.
+
+    У трусцы свой темп (восстановление), у лёгкого бега — лёгкий, у
+    остальных зон — темп зоны. Темп и дистанция куска должны
+    сходиться: «200 м @ 6:05» — это 39 секунд, а не 37.
+    """
+    if segment.pause == PAUSE_JOG:
+        return (jog_pace_sec(pace_by_zone)
+                or EASY_PACE_SEC_PER_KM + JOG_PACE_OFFSET_SEC)
+    if segment.zone == ZONE_EASY:
+        return easy_pace_sec(pace_by_zone) or EASY_PACE_SEC_PER_KM
+    return pace_by_zone.get(segment.zone)
 
 
 # Значения по форме VDOT 48 — для мест, где форма ещё не подставлена.
@@ -684,7 +722,7 @@ def segment_duration_min(segment: RecipeSegment,
                          pace_by_zone: dict[str, float]) -> float:
     """Длительность куска работы в минутах.
 
-    Объём → по темпу зоны. Время — как есть.
+    Объём → по темпу куска (у трусцы он свой). Время — как есть.
     """
     if segment.minutes:
         return float(segment.minutes)
@@ -693,7 +731,7 @@ def segment_duration_min(segment: RecipeSegment,
     distance_m = segment.distance_m
     if not distance_m:
         return 0.0
-    pace = pace_by_zone.get(segment.zone)
+    pace = segment_pace_sec(segment, pace_by_zone)
     if not pace:
         return 0.0
     return (distance_m / 1000.0) * pace / 60.0
@@ -1085,16 +1123,13 @@ def build_steps(recipe: WorkoutRecipe,
 
         focus_value: dict[str, Any] = {}
         athlete_zone = athlete_zone_for(segment.zone, athlete)
-        pace = pace_by_zone.get(segment.zone)
-        # Лёгкая зона — всегда 5:30, а не «E» из таблицы Дэниэлса.
-        #
-        # «E» для этого VDOT — верх лёгкой зоны. Бег в нём держит HR у
-        # верхней границы Z2 и перестаёт быть лёгким — а «лёгкий бег»
-        # в этой зоне и есть основа недели. Здесь правило одно на все
-        # места, где встречается лёгкий бег: восстановление между
-        # отрезками, основная часть пробежки, длинный бег.
-        if segment.zone == ZONE_EASY:
-            pace = easy_pace_sec(pace_by_zone) or EASY_PACE_SEC_PER_KM
+        # Темп куска — по его виду: лёгкий бег всегда 5:30, а не «E» из
+        # таблицы Дэниэлса («E» для этого VDOT — верх лёгкой зоны, и
+        # бег в нём перестаёт быть лёгким), трусца — ещё медленнее.
+        # Правило одно на все места, где встречается лёгкий бег:
+        # восстановление между отрезками, основная часть пробежки,
+        # длинный бег.
+        pace = segment_pace_sec(segment, pace_by_zone)
         if pace is not None:
             pace = pace + pace_offset_sec
         if segment.pause:
