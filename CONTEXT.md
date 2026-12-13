@@ -125,6 +125,7 @@ Coach App — приложение-тренер: операционный кон
 | `tools/checks/check_file_size.py` | размер файла, общие контейнеры, незавершённое помечено |
 | `tools/checks/check_invariant_coverage.py` | каждый инвариант спецификации покрыт тестом |
 | `tools/checks/check_live_write.py` | запись в живое хранилище — только по явному флагу |
+| `tools/checks/check_no_future.py` | в репозитории нет планов и обещаний |
 | `tools/checks/check_rules.py` | у каждого правила есть механизм, у каждой проверки — правило |
 | `tools/checks/check_storage_leaks.py` | знание о физическом хранилище — только у адаптера |
 | `tools/checks/check_test_coverage.py` | модули и изменённые файлы покрыты тестами |
