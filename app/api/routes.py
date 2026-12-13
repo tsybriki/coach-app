@@ -16,7 +16,6 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.adapters.fit import parse_fit
 from app.api.dependencies import AppContainer, get_container
 from app.domain.derivations import (
     preserve_fact_links,
@@ -806,10 +805,10 @@ def _apply(command: Command, container: AppContainer) -> dict[str, Any]:
             raise ExternalSourceError(
                 "garmin", f"нет FIT-файла для активности {fact.external_id}")
         athlete = container.athlete_repo.get()
-        detail = parse_fit(
+        detail = container.fit_parser.parse(
             fit_path,
-            hr_max=athlete.hr_max or 182,
-            zones=athlete.hr_zones or None,
+            athlete.hr_max or 182,
+            athlete.hr_zones or None,
         )
         detail.actual_id = actual_id
         container.detail_repo.save_detail(detail)

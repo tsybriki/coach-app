@@ -18,10 +18,16 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    # httpx2 — транспорт для fastapi.testclient: без него тесты API не
+    # собираются. Ставится только для тестов, приложению не нужен.
+    "httpx2>=2.0",
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "mypy>=1.13",
     "ruff>=0.8",
+    # types-jsonschema — стабы для jsonschema: без них mypy (strict) падает
+    # на app/adapters/contract.py. Стабы нужны только для проверки типов.
+    "types-jsonschema>=4.26",
     # Pillow — для tools/render_icons.py: рисует иконки приложения из
     # мастер-файла. Приложению он не нужен.
     # pillow>=10,

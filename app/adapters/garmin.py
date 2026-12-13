@@ -12,20 +12,22 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 from app.domain.entities import ActualSession
 from app.domain.enums import FactSource, Sport
-from app.ports.storage import ExternalSourceError
+from app.ports.external import ExternalCall, ExternalSourceError
 
 GARMIN_TOOLS = Path(
     os.environ.get("GARMIN_TOOLS_PATH", str(Path.home() / "projects" / "garmin_tools"))
 )
 VENV_PYTHON = GARMIN_TOOLS / ".venv" / "bin" / "python"
 PULL_SCRIPT = GARMIN_TOOLS / "latest_pull.py"
+
+# Таймаут выкачки Garmin: запрос идёт в сеть, ответ долгий.
+PULL_TIMEOUT_S = 240.0
 
 # Виды спорта, которые тянем. hiit и strength_training нужны отдельно:
 # Garmin отдаёт их отдельными typeKey, а в названии может стоять что угодно.
@@ -78,6 +80,16 @@ class GarminFitPort:
         return None
 
 
+class _GarminCall(ExternalCall):
+    """Выкачка активностей Garmin: внешний вызов со своим таймаутом."""
+
+    source = "garmin"
+    timeout_s = PULL_TIMEOUT_S
+
+
+_GARMIN_CALL = _GarminCall()
+
+
 class GarminActivityPort:
     """Факт из Garmin Connect.
 
@@ -102,15 +114,11 @@ class GarminActivityPort:
 
         activities: list[dict[str, Any]] = []
         for one in wanted:
-            result = subprocess.run(
+            _GARMIN_CALL.run(
                 [str(VENV_PYTHON), str(PULL_SCRIPT),
                  "--sport", one, "--count", "60", "--out", str(out_dir / one)],
-                capture_output=True, text=True, timeout=240,
-                cwd=str(GARMIN_TOOLS),
+                cwd=GARMIN_TOOLS,
             )
-            if result.returncode != 0:
-                raise ExternalSourceError(
-                    "garmin", f"выкачка {one} не удалась: {result.stderr[-200:]}")
             part = out_dir / one / "index.json"
             if part.exists():
                 activities.extend(json.loads(part.read_text(encoding="utf-8")))

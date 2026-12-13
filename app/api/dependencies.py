@@ -14,6 +14,7 @@ from fastapi import Request
 
 from app.adapters.composer import MiniMaxComposer
 from app.adapters.contract import SchemaContractAdapter, schema_path
+from app.adapters.fit import FitParser
 from app.adapters.garmin import GarminActivityPort, GarminFitPort
 from app.adapters.storage.files import FileStorage
 from app.adapters.storage.ports import (
@@ -25,6 +26,7 @@ from app.adapters.storage.ports import (
     SeasonRepoAdapter,
 )
 from app.domain.entities import ActualSession, Goal
+from app.ports.external import FitParserPort
 from app.ports.storage import (
     ActivityPort,
     AthleteRepo,
@@ -111,6 +113,7 @@ class AppContainer:
     command_log: CommandLog
     activity_port: ActivityPort
     fit_port: GarminFitPort
+    fit_parser: FitParserPort
     narrator_port: NarratorPort
     assessor: Assessor
     feasibility: GoalFeasibility
@@ -157,6 +160,7 @@ def build_container(data_root: Path | None = None) -> AppContainer:
     fact_repo = FactRepoAdapter(storage)
     athlete_repo = AthleteRepoAdapter(storage)
     fit_port = GarminFitPort()
+    fit_parser = FitParser()
 
     # Темп по VDOT — по таблице Дэниэлса: он нужен для эффективности
     # формы (фактический темп против темпа, который даёт форма).
@@ -176,6 +180,7 @@ def build_container(data_root: Path | None = None) -> AppContainer:
     )
     detail_importer = DetailImporter(
         fit_port=fit_port,
+        fit_parser=fit_parser,
         detail_repo=detail_repo,
         fact_repo=fact_repo,
         athlete_repo=athlete_repo,
@@ -196,6 +201,7 @@ def build_container(data_root: Path | None = None) -> AppContainer:
         command_log=CommandLogAdapter(storage),
         activity_port=GarminActivityPort(),
         fit_port=fit_port,
+        fit_parser=fit_parser,
         narrator_port=StubNarrator(),
         assessor=Assessor(),
         feasibility=feasibility,

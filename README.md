@@ -12,7 +12,7 @@
 ```
 specs/                  источники правды
   domain/               доменная модель (MD) + SVG-диаграмма
-    DOMAIN-SPEC.md      22 сущности, 74 инварианта, 5 вопросов
+    DOMAIN-SPEC.md      сущности, инварианты и вопросы (счётчики — в шапке)
     assets/             диаграмма сущностей
   logical/              логический уровень
     logical.json        источник: подсистемы, взаимодействия, развилки
@@ -20,7 +20,11 @@ specs/                  источники правды
   design/               контрактный и физический уровни (9 файлов MD)
     DESIGN.md           собирается из файлов выше
 
-tools/                  сборка и проверки
+tools/
+  check_all.py          единый гейт: одна команда на все проверки
+  build/                сборка артефактов из источников правды
+  checks/               проверки (под ruff и mypy)
+  scripts/              одноразовые скрипты (импорт, разбор, пересчёт)
 app/                    код приложения (домен → порты → сервисы → адаптеры → API)
 client/                 PWA-клиент
 tests/                  тесты
@@ -31,30 +35,41 @@ legacy/                 черновики прошлых редакций — �
 Состояние приложения — в `~/.local/share/coach-app` (путь задаётся
 `COACH_APP_DATA`), не в репозитории.
 
+## Проверки
+
+**Единый гейт — одна команда:**
+
+```
+.venv/bin/python tools/check_all.py
+```
+
+Гоняет стиль, типы, тесты Python и клиента, сборку артефактов и все
+проверки проекта. Список проверок живёт в `tools/check_all.py` — он не
+расходится с CI: тот зовёт ту же команду.
+
 ## Сборка
 
 **Источник правды — MD. HTML — производная.**
 
 ```
-python3 tools/build.py
+.venv/bin/python tools/build/build.py
 ```
 
-Собирает: `DOMAIN-SPEC.html` · `LOGICAL.html` · `DESIGN.html`, затем гоняет проверки:
-счётчики спецификации (сверка HTML с MD) и чекер утечек знания о физическом хранилище.
+Собирает: `DOMAIN-SPEC.html` · `LOGICAL.html` · `DESIGN.html`.
 
 Отдельные шаги:
 
 ```
-.venv/bin/python tools/build_logical_md.py    # logical.json → specs/logical/LOGICAL.md
-.venv/bin/python tools/build_design_md.py     # specs/design/*.md → specs/design/DESIGN.md
-.venv/bin/python tools/render_spec.py         # MD → HTML
-.venv/bin/python tools/count_spec.py DOMAIN-SPEC.html specs/domain/DOMAIN-SPEC.md
-.venv/bin/python tools/check_storage_leaks.py
-.venv/bin/python tools/check_invariant_coverage.py
-.venv/bin/python tools/check_docs_vs_code.py  # документы не врут о коде
+.venv/bin/python tools/build/build_logical_md.py    # logical.json → specs/logical/LOGICAL.md
+.venv/bin/python tools/build/build_design_md.py     # specs/design/*.md → specs/design/DESIGN.md
+.venv/bin/python tools/build/render_spec.py         # MD → HTML
+.venv/bin/python tools/checks/count_spec.py DOMAIN-SPEC.html specs/domain/DOMAIN-SPEC.md
+.venv/bin/python tools/checks/check_storage_leaks.py
+.venv/bin/python tools/checks/check_invariant_coverage.py
+.venv/bin/python tools/checks/check_docs_vs_code.py  # документы не врут о коде
 ```
 
-`tools/html2md.py` — разовая односторонняя конвертация, чтобы перевернуть спецификацию
+`tools/scripts/html2md.py` — разовая односторонняя конвертация, чтобы перевернуть спецификацию
 с HTML-источника на MD. Дальше не нужен.
 
 ## Тесты
@@ -62,8 +77,14 @@ python3 tools/build.py
 ```
 .venv/bin/python -m pytest        # Python-часть
 npm test                           # клиент
-.venv/bin/python -m mypy app      # strict
-.venv/bin/python -m ruff check app tests
+.venv/bin/python -m mypy app tools/checks   # strict
+.venv/bin/python -m ruff check app tests tools/checks
+```
+
+Или всё сразу — гейтом:
+
+```
+.venv/bin/python tools/check_all.py
 ```
 
 Число тестов намеренно не зафиксировано в документах: оно меняется с каждой
@@ -74,13 +95,22 @@ UI-тесты на `EventSource is not defined`, это неподключённ
 
 ## Правила
 
+Правила проекта — в `.hermes.md`: их 15, и у каждого указан механизм —
+проверка в `tools/checks/` или конструкция, которая делает нарушение
+невозможным. Проверка `tools/checks/check_rules.py` следит, чтобы правило без
+механизма не появилось.
+
+Принципы, из которых правила выведены:
+
 1. **Решения принимает код.** LLM только формулирует. Числа считает домен.
 2. **Ничего не инициируется само.** Любое изменение состояния — команда от пользователя.
 3. **Источник правды один.** Производное пересчитывается, не хранится вторым экземпляром.
 4. **Логика не знает о формате хранения.** Доступ к данным — только через порты;
-   формат знает только адаптер. Проверяется `tools/check_storage_leaks.py`.
+   формат знает только адаптер. Проверяется `tools/checks/check_storage_leaks.py`.
 5. **Деградация вместо отказа.** Упавший внешний источник ограничивает, но не роняет.
 6. **Заглушка честнее выдумки.** Нет правила — «не могу оценить», а не выдуманное число.
+
+Порядок работы для агента — в `AGENTS.md`.
 
 ## Запуск
 
@@ -116,23 +146,14 @@ Service worker работает только на **HTTPS** или на `localho
 
 ## Состояние
 
-База работает: домен, хранилище, сервисы, BFF, клиент. Факт на 01.11.2026:
+База работает: домен, хранилище, сервисы, BFF, клиент.
 
 | Что | Состояние |
 |---|---|
-| Домен | 22 сущности, 74 инварианта, все покрыты тестами |
+| Домен | сущности и инварианты по спецификации, все покрыты тестами (счётчики считает `tools/checks/count_spec.py`) |
 | Планировщик недели | работает по правилам Дэниэлса: качественная работа, раскладка по слотам, висяки |
 | Garmin | подключён: `pull_fact`, `import_fit` (разбор тренировки), `link_actual` |
-| BFF | 13 маршрутов, ETag, SSE, команды, батч |
-| Клиент | 5 разделов, неделя, сезон, план против факта, закрытие, разбор тренировки, очередь команд |
+| BFF | маршруты, ETag, SSE, команды, батч (число маршрутов считает `tools/checks/check_docs_vs_code.py`) |
+| Клиент | разделы нижней навигации, неделя, сезон, план против факта, закрытие, разбор тренировки, очередь команд |
 | Макро-план сезона | 27 недель из 49 — приходит импортом из пайплайна; неделя гонки не планируется |
 | Связь план↔факт | ставится руками; в данных закрытой недели 8 связей из 9 тренировок |
-
-Открыто:
-- правило роста формы — заглушка, вердикт «не могу оценить»;
-- переплан остатка недели — принимает команду, но новых тренировок не строит;
-- `place_unplaced`, `unplace_request`, `edit_actual`, `set_slots`, `set_plan`,
-  `set_goal`, `update_athlete`, `set_equipment`, `override_slots`,
-  `set_gate_result`, `decide_gate`, `import_state` — команды объявлены в
-  контракте, но в BFF не реализованы;
-- миграций схемы нет: формат хранилища ещё не менялся.

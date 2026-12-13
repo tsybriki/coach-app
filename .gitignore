@@ -23,10 +23,11 @@ venv/
 .mypy_cache/
 .ruff_cache/
 *.egg-info/
-dist/
-build/
+/dist/
+/build/
 
 # Клиент
+node_modules/
 client/node_modules/
 client/.cache/
 
