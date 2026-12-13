@@ -18,6 +18,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    # httpx2 — транспорт для fastapi.testclient: без него тесты API не
+    # собираются. Ставится только для тестов, приложению не нужен.
+    "httpx2>=2.0",
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "mypy>=1.13",
