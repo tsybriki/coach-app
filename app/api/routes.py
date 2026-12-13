@@ -583,18 +583,20 @@ def import_preview(payload: ImportIn,
     pace_by_zone = paces.pace_by_zone(athlete.vdot) if athlete.vdot else {}
 
     workouts: list[dict[str, Any]] = []
-    for name, sport, intents, assumptions, _source in parsed:
+    for item in parsed:
         try:
             composition = build_steps(
-                intents,
+                item.intents,
                 athlete=athlete,
                 pace_by_zone=pace_by_zone,
-                assumptions=assumptions,
+                assumptions=item.assumptions,
             )
         except CompositionError as error:
             return fail(container, "invalid_request", str(error))
         workouts.append(
-            _imported_workout_dict(composition, name, sport, assumptions)
+            _imported_workout_dict(
+                composition, item.name, item.sport, item.assumptions
+            )
         )
 
     return ok(container, {"workouts": workouts})
@@ -1343,28 +1345,29 @@ def _bulk_import_workouts(
     pace_by_zone = paces.pace_by_zone(athlete.vdot) if athlete.vdot else {}
 
     pairs: list[tuple[Request, Workout]] = []
-    for name, sport, intents, assumptions, source_text in items:
+    for item in items:
         composition = build_steps(
-            intents,
+            item.intents,
             athlete=athlete,
             pace_by_zone=pace_by_zone,
-            assumptions=assumptions,
+            assumptions=item.assumptions,
         )
         steps = [step.step for step in composition.steps]
         duration = round(sum(step.duration_min for step in steps), 2)
         distance = steps_distance_km(steps) * 1000.0
         suffix = uuid4().hex[:8]
         request, workout = workouts_from_intents(
-            name=name,
-            sport=sport,
+            name=item.name,
+            sport=item.sport,
             intents=[],
             composition_steps=steps,
             duration_min=duration,
             distance_m=distance,
             assumptions=list(composition.assumptions),
-            source_text=source_text,
+            source_text=item.source_text,
             workout_id=f"w-import-{suffix}",
             request_id=f"r-import-{suffix}",
+            workout_date=item.date,
         )
         pairs.append((request, workout))
 

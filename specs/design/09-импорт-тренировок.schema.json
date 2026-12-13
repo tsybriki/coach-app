@@ -1,17 +1,25 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://coach-app.local/schemas/workout-import-v1.json",
-  "title": "Импорт тренировок из JSON",
-  "description": "Формат импорта тренировок в Coach App: одна тренировка или несколько за раз. Тренировка описывается тем же, что и при разборе текста: шаги в намерениях, а зоны, темпы и длительности считает домен по профилю атлета.",
+  "$id": "https://coach-app.local/schemas/workout-import-v2.json",
+  "title": "Импорт тренировок из JSON (формат 2)",
+  "description": "Формат импорта тренировок в Coach App: одна тренировка или несколько за раз. Тренировка описывается тем же, что и при разборе текста: шаги в намерениях, а зоны, темпы и длительности считает домен по профилю атлета. Версия 2 добавила дату тренировки, шаг-группу repeat (составная серия повторов) и намерение jog (восстановительная трусца).",
   "oneOf": [
-    { "$ref": "#/$defs/batch" },
-    { "$ref": "#/$defs/workout" },
-    { "$ref": "#/$defs/workoutList" }
+    {
+      "$ref": "#/$defs/batch"
+    },
+    {
+      "$ref": "#/$defs/workout"
+    },
+    {
+      "$ref": "#/$defs/workoutList"
+    }
   ],
   "$defs": {
     "batch": {
       "type": "object",
-      "required": ["workouts"],
+      "required": [
+        "workouts"
+      ],
       "additionalProperties": false,
       "description": "Обёртка импорта. Рекомендуемая форма для нескольких тренировок: в ней можно задать версию формата, не задев формат самой тренировки.",
       "properties": {
@@ -20,18 +28,27 @@
           "minItems": 1,
           "maxItems": 50,
           "description": "Тренировки импорта — в порядке добавления в неделю. Одна или несколько за раз.",
-          "items": { "$ref": "#/$defs/workout" }
+          "items": {
+            "$ref": "#/$defs/workout"
+          }
         },
         "schema_version": {
           "type": "string",
-          "enum": ["1"],
-          "description": "Версия формата импорта. Обязательна, когда формат будет расширяться: без неё старый файл молча прочитали бы по новым правилам."
+          "enum": [
+            "1",
+            "2"
+          ],
+          "description": "Версия формата импорта. «1» — старый формат, «2» — с датой, группами repeat и трусцой. Обязательна, когда формат будет расширяться: без неё старый файл молча прочитали бы по новым правилам."
         }
       }
     },
     "workout": {
       "type": "object",
-      "required": ["name", "sport", "steps"],
+      "required": [
+        "name",
+        "sport",
+        "steps"
+      ],
       "additionalProperties": false,
       "description": "Одна тренировка. Тот же формат, что возвращает разбор текста пожеланий.",
       "properties": {
@@ -44,7 +61,15 @@
         },
         "sport": {
           "type": "string",
-          "enum": ["run", "bike", "swim", "hiit", "strength", "ofp", "mobility"],
+          "enum": [
+            "run",
+            "bike",
+            "swim",
+            "hiit",
+            "strength",
+            "ofp",
+            "mobility"
+          ],
           "description": "Вид спорта. Шаги без своего sport наследуют его."
         },
         "steps": {
@@ -52,13 +77,18 @@
           "minItems": 1,
           "maxItems": 50,
           "description": "Шаги тренировки в порядке выполнения. Сумма объёмов шагов равна всей тренировке.",
-          "items": { "$ref": "#/$defs/step" }
+          "items": {
+            "$ref": "#/$defs/step"
+          }
         },
         "assumptions": {
           "type": "array",
           "maxItems": 50,
           "description": "Что додумал автор: объёмы, которых не было в исходных данных. Показывается пользователю при импорте.",
-          "items": { "type": "string", "minLength": 1 }
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "source_text": {
           "type": "string",
@@ -67,8 +97,17 @@
         },
         "schema_version": {
           "type": "string",
-          "enum": ["1"],
-          "description": "Версия формата. Обязательна, когда формат будет расширяться, и старый импорт должен отличаться от нового."
+          "enum": [
+            "1",
+            "2"
+          ],
+          "description": "Версия формата импорта. «1» — старый формат, «2» — с датой, группами repeat и трусцой. Обязательна, когда формат будет расширяться: без неё старый файл молча прочитали бы по новым правилам."
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Дата тренировки внутри недели (ISO, «2026-12-14»). Указана — тренировка встаёт на этот день; не указана — остаётся непривязанной."
         }
       }
     },
@@ -77,26 +116,60 @@
       "minItems": 1,
       "maxItems": 50,
       "description": "Массив тренировок — без обёртки.",
-      "items": { "$ref": "#/$defs/workout" }
+      "items": {
+        "$ref": "#/$defs/workout"
+      }
     },
     "step": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/stepPlain"
+        },
+        {
+          "$ref": "#/$defs/stepRepeat"
+        }
+      ]
+    },
+    "stepPlain": {
       "type": "object",
-      "required": ["role", "target_type", "target_value"],
+      "required": [
+        "role",
+        "target_type",
+        "target_value"
+      ],
       "additionalProperties": false,
+      "description": "Обычный шаг тренировки.",
       "properties": {
         "role": {
           "type": "string",
-          "enum": ["warmup", "work", "rest", "cooldown", "transition"],
+          "enum": [
+            "warmup",
+            "work",
+            "rest",
+            "cooldown",
+            "transition"
+          ],
           "description": "Роль шага. Разминка и заминка по умолчанию лёгкие."
         },
         "sport": {
           "type": "string",
-          "enum": ["run", "bike", "swim", "hiit", "strength", "ofp", "mobility"],
+          "enum": [
+            "run",
+            "bike",
+            "swim",
+            "hiit",
+            "strength",
+            "ofp",
+            "mobility"
+          ],
           "description": "Вид спорта шага. Не указан — наследуется вид тренировки."
         },
         "target_type": {
           "type": "string",
-          "enum": ["distance", "time"],
+          "enum": [
+            "distance",
+            "time"
+          ],
           "description": "Тип объёма шага: расстояние или время."
         },
         "target_value": {
@@ -107,10 +180,16 @@
         "intent": {
           "type": "string",
           "enum": [
-            "easy", "long", "marathon", "steady",
-            "threshold", "interval", "repetition"
+            "easy",
+            "long",
+            "marathon",
+            "steady",
+            "threshold",
+            "interval",
+            "repetition",
+            "jog"
           ],
-          "description": "Намерение по интенсивности. Единственное, что определяет зону работы: пульс, темп и зона считаются доменом. По умолчанию — easy (или роль шага)."
+          "description": "Намерение по интенсивности. Единственное, что определяет зону работы: пульс, темп и зона считаются доменом. По умолчанию — easy (или роль шага). «jog» — восстановительная трусца: лёгкая зона, но медленнее лёгкого бега."
         },
         "label": {
           "type": "string",
@@ -125,7 +204,10 @@
         },
         "rest_type": {
           "type": "string",
-          "enum": ["distance", "time"],
+          "enum": [
+            "distance",
+            "time"
+          ],
           "description": "Тип объёма отдыха между повторами."
         },
         "rest_value": {
@@ -137,6 +219,48 @@
           "type": "string",
           "maxLength": 500,
           "description": "Пояснение по-русски, если шаг требует пояснения."
+        }
+      }
+    },
+    "stepRepeat": {
+      "type": "object",
+      "required": [
+        "role",
+        "reps",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "description": "Группа повторов: одна и та же последовательность шагов, повторённая reps раз. Внутри — обычные шаги, без вложенных групп.",
+      "properties": {
+        "role": {
+          "type": "string",
+          "const": "repeat",
+          "description": "Роль группы. Всегда repeat."
+        },
+        "reps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Сколько раз повторяется последовательность."
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "description": "Последовательность одного круга: работа, отдых, работа.",
+          "items": {
+            "$ref": "#/$defs/stepPlain"
+          }
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Короткое название группы по-русски."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Пояснение по-русски, если группа требует пояснения."
         }
       }
     }

@@ -463,6 +463,129 @@ def test_import_command_adds_three_workouts(client: TestClient,
     assert len(week["unplaced"]) == 3
 
 
+# ------------------------------------------------------------------ формат 2
+
+
+def test_i71_import_with_date_puts_workout_on_that_day(client: TestClient,
+                                                     data_root: Path):
+    """Импорт с датой ставит тренировку на свой день недели."""
+    version = _seed(data_root)
+    payload = {
+        "schema_version": "2",
+        "workouts": [{
+            "date": "2026-11-23",  # понедельник
+            "name": "Лёгкий бег",
+            "sport": "run",
+            "steps": [{"role": "work", "target_type": "distance",
+                       "target_value": 8000, "intent": "easy"}],
+        }],
+    }
+    response = _import_cmd(client, version, payload)
+    assert response.status_code == 200, response.json()
+
+    week = _week(client)
+    objective = week["workouts"][0]["objective"]
+    assert objective["day"] == "ПН"
+    assert objective["date"] == "2026-11-23"
+
+
+def test_i74_import_source_text_becomes_rationale(client: TestClient,
+                                               data_root: Path):
+    """Текст из файла — это блок «Зачем» на экране тренировки."""
+    version = _seed(data_root)
+    payload = {
+        "schema_version": "2",
+        "workouts": [{
+            "name": "Лёгкий бег",
+            "sport": "run",
+            "source_text": "Набираем базу перед интервалами.",
+            "steps": [{"role": "work", "target_type": "distance",
+                       "target_value": 8000, "intent": "easy"}],
+        }],
+    }
+    response = _import_cmd(client, version, payload)
+    assert response.status_code == 200, response.json()
+
+    week = _week(client)
+    assert week["workouts"][0]["rationale"] == (
+        "Набираем базу перед интервалами."
+    )
+
+
+def test_i72_import_repeat_group_becomes_rounds(client: TestClient,
+                                             data_root: Path):
+    """Группа повторов приезжает кругами — объём по всем кругам."""
+    version = _seed(data_root)
+    payload = {
+        "schema_version": "2",
+        "workouts": [{
+            "name": "Повторы",
+            "sport": "run",
+            "steps": [{
+                "role": "repeat",
+                "reps": 3,
+                "steps": [
+                    {"role": "work", "target_type": "distance",
+                     "target_value": 400, "intent": "repetition"},
+                    {"role": "rest", "target_type": "distance",
+                     "target_value": 400, "intent": "jog"},
+                ],
+            }],
+        }],
+    }
+    response = _import_cmd(client, version, payload)
+    assert response.status_code == 200, response.json()
+
+    week = _week(client)
+    workout = week["workouts"][0]
+    rounds = {step["round"] for step in workout["steps"]}
+    assert rounds == {1, 2, 3}
+    # Три круга по 800 м — это 2400 м.
+    assert workout["distance_m"] == 2400
+
+
+def test_i73_import_swim_placeholder_does_not_reach_run_distance(
+    client: TestClient, data_root: Path,
+):
+    """Плавание не идёт в беговой километраж недели."""
+    version = _seed(data_root)
+    payload = {
+        "schema_version": "2",
+        "workouts": [{
+            "name": "Бассейн",
+            "sport": "swim",
+            "steps": [{"role": "work", "target_type": "time",
+                       "target_value": 45}],
+        }],
+    }
+    response = _import_cmd(client, version, payload)
+    assert response.status_code == 200, response.json()
+
+    week = _week(client)
+    assert len(week["workouts"]) == 1
+    assert week["load_target"]["distance_m"] == 0
+    assert week["load_target"]["minutes"] == 45
+
+
+def test_i70_import_of_first_format_still_works(client: TestClient,
+                                             data_root: Path):
+    """Файл первого формата импортируется как раньше."""
+    version = _seed(data_root)
+    payload = {
+        "schema_version": "1",
+        "name": "Лёгкий бег",
+        "sport": "run",
+        "steps": [{"role": "work", "target_type": "distance",
+                   "target_value": 8000, "intent": "easy"}],
+    }
+    response = _import_cmd(client, version, payload)
+    assert response.status_code == 200, response.json()
+
+    week = _week(client)
+    assert len(week["workouts"]) == 1
+    assert week["unplaced"]
+
+
 # ------------------------------------------------------------------ счётчики
 
 

@@ -27,10 +27,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.domain.composition import WorkoutIntent
-from app.domain.enums import Sport
 from app.domain.workout_import import (
     KNOWN_BATCH_FIELDS,
+    ImportedWorkout,
     WorkoutImportError,
     check_version,
     parse_import,
@@ -49,11 +48,12 @@ MAX_BATCH_SIZE = 50
 
 def parse_import_batch(
     payload: Any,
-) -> list[tuple[str, Sport, list[WorkoutIntent], list[str], str]]:
+) -> list[ImportedWorkout]:
     """Разметка импорта → список разобранных тренировок.
 
     Возвращает для каждой тренировки то же, что `parse_import`:
-    `(name, sport, intents, assumptions, source_text)`.
+    `ImportedWorkout` — название, вид спорта, шаги, допущения, текст
+    и дата.
 
     Пустой импорт — ошибка: импортировать нечего.
     """
@@ -67,7 +67,7 @@ def parse_import_batch(
             f"{MAX_BATCH_SIZE}"
         )
 
-    parsed: list[tuple[str, Sport, list[WorkoutIntent], list[str], str]] = []
+    parsed: list[ImportedWorkout] = []
     for index, item in enumerate(items, start=1):
         try:
             parsed.append(parse_import(item))

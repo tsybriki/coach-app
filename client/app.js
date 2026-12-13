@@ -424,7 +424,14 @@ function slotCard(workout, actual, today = false) {
     ? `<button class="slot-act" data-remove-workout="${escapeHtml(workout.id)}"
          title="Удалить тренировку" aria-label="Удалить тренировку">🗑</button>`
     : '';
-  const bindBtn = placed
+  /* Привязать — пока нет окна.
+   *
+   * День у тренировки бывает без окна: импорт с датой ставит тренировку
+   * на день, а время и окно выбирает пользователь. Такую тренировку
+   * привязать можно и нужно — иначе она останется без времени.
+   */
+  const hasSlot = !!(objective.slot_id && objective.slot_id !== '');
+  const bindBtn = (hasSlot || workout.actual_id)
     ? ''
     : `<button class="slot-act" data-bind-pick="${escapeHtml(workout.request_id || workout.id)}"
          title="Привязать к окну" aria-label="Привязать к окну">🔗</button>`;
@@ -1088,8 +1095,30 @@ function macroWeekOf(seasonWeek) {
  * тренировка в него не влезает: план мягкий, и «нельзя» здесь было бы
  * ровно тем, от чего мы уходим.
  */
+/* Висяки, которых не видно в списке тренировок.
+ *
+ * Тренировка с днём (импорт с датой) стоит в списке тренировок — и её
+ * запрос остаётся в `unplaced`. Показывать оба — значит показать одну
+ * тренировку дважды.
+ */
+function unplacedRows(week) {
+  const workouts = week.workouts || [];
+  const placed = new Set(
+    workouts
+      .filter((w) => {
+        const objective = w.objective || {};
+        return objective.day !== undefined && objective.day !== null
+          && objective.day !== '';
+      })
+      .map((w) => w.request_id || w.id),
+  );
+  return (week.unplaced || []).filter(
+    (u) => !placed.has(u.request_id || u.id),
+  );
+}
+
 function unplacedBlock(week) {
-  const unplaced = week.unplaced || [];
+  const unplaced = unplacedRows(week);
   if (!unplaced.length) return '';
 
   const windows = state.slots || [];

@@ -23,12 +23,13 @@
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from app.domain.composition import WorkoutIntent
 from app.domain.entities import Request, Week, Workout
 from app.domain.enums import WeekStatus
-from app.domain.workout_import import WorkoutImportError
+from app.domain.workout_import import ImportedWorkout, WorkoutImportError
 from app.domain.workout_import_batch import parse_import_batch
 from app.ports.storage import FormatContract
 from app.services.week_lifecycle import TransitionError, recompute_load_target
@@ -77,7 +78,10 @@ def check_format(contract: FormatContract, payload: Any) -> None:
     raise FormatError(f"файл не проходит контракт формата: {listed}")
 
 
-def parse_import_checked(contract: FormatContract, payload: Any):
+def parse_import_checked(
+    contract: FormatContract,
+    payload: Any,
+) -> list[ImportedWorkout]:
     """Формат → проверка по схеме → разбор доменом.
 
     Два шага, и они не меняются местами: сначала форма, потом смысл.
@@ -112,6 +116,7 @@ def workouts_from_intents(
     source_text: str,
     workout_id: str,
     request_id: str,
+    workout_date: date | None = None,
 ) -> tuple[Request, Workout]:
     """Собрать запрос и тренировку из разобранного импорта.
 
@@ -127,6 +132,11 @@ def workouts_from_intents(
         objective["assumptions"] = list(assumptions)
     if source_text:
         objective["source_text"] = source_text
+    if workout_date is not None:
+        # Дата из файла — это «на какой день тренировка». День недели
+        # считаем в той же нумерации, что и окна: 0 — воскресенье.
+        objective["day"] = (workout_date.weekday() + 1) % 7
+        objective["date"] = workout_date.isoformat()
 
     request = Request(
         id=request_id,
@@ -144,7 +154,10 @@ def workouts_from_intents(
         objective=objective,
         steps=list(composition_steps),
         duration_min=duration_min,
-        rationale="Тренировка из импорта.",
+        # «Зачем» — то, что человек написал про тренировку. Если в
+        # файле этого нет, остаётся прежняя заглушка: пустой блок «Зачем»
+        # на экране пугает («почему это пусто?»).
+        rationale=source_text or "Тренировка из импорта.",
     )
     return request, workout
 

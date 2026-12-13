@@ -35,7 +35,7 @@ function makeWorkout(extra = {}) {
     id: 'w-1', request_id: 'r-1', sport: 'run', kind: 'easy',
     focus: 'Лёгкий бег',
     objective: {name: 'Лёгкий бег', day: 'ПН', date: '2026-11-30',
-      time: '18:45'},
+      time: '18:45', slot_id: 'slot-1'},
     duration_min: 55, distance_m: 10000, status: 'planned',
     actual_id: 'a-1', steps: [],
     ...extra,

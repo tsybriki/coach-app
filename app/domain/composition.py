@@ -21,7 +21,7 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from app.domain.entities import Athlete, Step, Workout
@@ -33,6 +33,8 @@ from app.domain.enums import (
     WorkoutStatus,
 )
 from app.domain.methodology import (
+    PAUSE_JOG,
+    PAUSE_LABELS,
     ZONE_EASY,
     ZONE_INTERVAL,
     ZONE_MARATHON,
@@ -41,6 +43,7 @@ from app.domain.methodology import (
     athlete_zone_for,
     easy_pace_sec,
     format_pace,
+    jog_pace_sec,
 )
 
 # Намерение по интенсивности → зона правила Дэниэлса.
@@ -52,6 +55,9 @@ INTENT_ZONES: dict[str, str] = {
     "easy": ZONE_EASY,
     "recovery": ZONE_EASY,
     "long": ZONE_EASY,
+    # Трусца — лёгкая зона, но медленнее лёгкого бега. Зона та же,
+    # темп — свой (см. JOG_PACE_OFFSET_SEC в app/domain/methodology.py).
+    "jog": ZONE_EASY,
     "marathon": ZONE_MARATHON,
     "steady": ZONE_MARATHON,
     "threshold": ZONE_THRESHOLD,
@@ -140,6 +146,9 @@ class WorkoutIntent:
     # Отдых между повторами — метры или минуты (0 = без отдыха).
     rest_type: TargetType = TargetType.DISTANCE
     rest_value: float = 0.0
+    # Шаги группы повторов: одна и та же последовательность, повторённая
+    # reps раз. Пусто — обычный шаг.
+    steps: tuple[WorkoutIntent, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -249,92 +258,14 @@ def build_steps(
     notes: list[str] = list(assumptions or [])
 
     for index, intent in enumerate(intents):
-        zone = _zone_for_intent(intent)
-
-        step_assumption = ""
-        focus, focus_value = _focus_for(zone, athlete, pace_by_zone)
-
-        # Объём в шаге — то, что назвал человек.
-        if intent.target_type is TargetType.DISTANCE:
-            target_value = float(intent.target_value)
-            pace = _pace_for(zone, pace_by_zone)
-            duration = (target_value / 1000.0) * pace / 60.0 if pace else 0.0
-            if not pace:
-                step_assumption = "темп для этого объёма не найден — время шага неизвестно"
-                notes.append(step_assumption)
-        else:
-            target_value = float(intent.target_value)
-            duration = target_value
-
-        label = intent.label or INTENT_LABELS.get(zone, "")
-
-        # Намерение сохраняется в шаге: по нему видно, что за работа
-        # (и по нему же тренировку можно пересобрать). Плюс — то, что
-        # модель назвала, видно пользователю.
-        focus_value = dict(focus_value)
-        focus_value["intent"] = intent.intent
-
-        # Повторы: «8×400» — это восемь кругов, у каждого — свои блоки:
-        # работа и (если задан) отдых.
-        reps = max(1, intent.reps)
-        group = _group_name(intent) if reps > 1 else (label or None)
-        rest_min = _rest_minutes(intent, pace_by_zone)
-        has_rest = reps > 1 and intent.rest_value > 0
-        blocks_per_round = 2 if has_rest else 1
-        for rep in range(reps):
-            step_id = f"s{index + 1}" if reps == 1 else f"s{index + 1}-{rep + 1}"
-            step_focus_value = dict(focus_value)
-            if reps > 1:
-                step_focus_value["set_reps"] = reps
-                step_focus_value["set_blocks"] = blocks_per_round
-                step_focus_value["set_block"] = 1
-            steps.append(ComposedStep(
-                step=Step(
-                    id=step_id,
-                    role=intent.role,
-                    sport=intent.sport,
-                    target_type=intent.target_type,
-                    target_value=target_value,
-                    focus=focus,
-                    focus_value=step_focus_value,
-                    group=group,
-                    round=rep + 1 if reps > 1 else None,
-                    label=label or None,
-                    notes=intent.notes or None,
-                    duration_min=round(duration, 2),
-                ),
-                assumption=step_assumption,
-            ))
-
-            # Отдых — часть своего круга. Последний круг тоже: без него
-            # объём набора не сходится с тем, что человек пробежал
-            # (6 по 200 через 200 = 2400 м, а не 1200).
-            if has_rest:
-                rest_focus_value: dict[str, Any] = {"zone": "Z2"}
-                # Темп отдыха виден в блоке круга: отдых 200 м — это
-                # «200 м по 5:30», а не просто «отдых».
-                rest_pace = _pace_for(ZONE_EASY, pace_by_zone)
-                if rest_pace:
-                    rest_focus_value["pace_min_per_km"] = format_pace(rest_pace)
-                if reps > 1:
-                    rest_focus_value["set_reps"] = reps
-                    rest_focus_value["set_blocks"] = blocks_per_round
-                    rest_focus_value["set_block"] = 2
-                steps.append(ComposedStep(
-                    step=Step(
-                        id=f"s{index + 1}-r{rep + 1}",
-                        role=StepRole.REST,
-                        sport=intent.sport,
-                        target_type=intent.rest_type,
-                        target_value=float(intent.rest_value),
-                        focus=FocusType.HR,
-                        focus_value=rest_focus_value,
-                        group=group,
-                        round=rep + 1,
-                        label="отдых",
-                        duration_min=round(rest_min, 2),
-                    ),
-                ))
+        if intent.steps:
+            steps.extend(
+                _repeat_group_steps(intent, index, athlete, pace_by_zone, notes)
+            )
+            continue
+        steps.extend(
+            _intent_steps(intent, f"s{index + 1}", athlete, pace_by_zone, notes)
+        )
 
     if not steps:
         raise CompositionError("из текста не получилось сделать ни одного шага")
@@ -350,6 +281,114 @@ def build_steps(
     )
 
 
+
+def _intent_steps(
+    intent: WorkoutIntent,
+    step_id_prefix: str,
+    athlete: Athlete,
+    pace_by_zone: dict[str, float],
+    notes: list[str],
+) -> list[ComposedStep]:
+    """Шаги одного намерения — с его повторами.
+
+    Повторы: «8×400» — это восемь кругов, у каждого — свои блоки: работа
+    и (если задан) отдых.
+    """
+    steps: list[ComposedStep] = []
+    zone = _zone_for_intent(intent)
+
+    step_assumption = ""
+    focus, focus_value = _focus_for(intent, zone, athlete, pace_by_zone)
+
+    # Объём в шаге — то, что назвал человек.
+    if intent.target_type is TargetType.DISTANCE:
+        target_value = float(intent.target_value)
+        pace = _intent_pace(intent, zone, pace_by_zone)
+        duration = (target_value / 1000.0) * pace / 60.0 if pace else 0.0
+        if not pace:
+            step_assumption = "темп для этого объёма не найден — время шага неизвестно"
+            notes.append(step_assumption)
+    else:
+        target_value = float(intent.target_value)
+        duration = target_value
+
+    label = intent.label or INTENT_LABELS.get(zone, "")
+
+    # Намерение сохраняется в шаге: по нему видно, что за работа
+    # (и по нему же тренировку можно пересобрать). Плюс — то, что
+    # модель назвала, видно пользователю.
+    focus_value = dict(focus_value)
+    focus_value["intent"] = intent.intent
+    if intent.intent == "jog":
+        # Трусца: пауза, а не работа. Её метры считаются по заданному
+        # объёму (стадионная таблица), и на экране она называется своим
+        # словом, а не буквой зоны.
+        focus_value["pause"] = PAUSE_JOG
+        focus_value["pause_label"] = PAUSE_LABELS[PAUSE_JOG]
+
+    reps = max(1, intent.reps)
+    group = _group_name(intent) if reps > 1 else (label or None)
+    rest_min = _rest_minutes(intent, pace_by_zone)
+    has_rest = reps > 1 and intent.rest_value > 0
+    blocks_per_round = 2 if has_rest else 1
+    role = StepRole.REST if intent.intent == "jog" else intent.role
+    for rep in range(reps):
+        step_id = (step_id_prefix if reps == 1
+                   else f"{step_id_prefix}-{rep + 1}")
+        step_focus_value = dict(focus_value)
+        if reps > 1:
+            step_focus_value["set_reps"] = reps
+            step_focus_value["set_blocks"] = blocks_per_round
+            step_focus_value["set_block"] = 1
+        steps.append(ComposedStep(
+            step=Step(
+                id=step_id,
+                role=role,
+                sport=intent.sport,
+                target_type=intent.target_type,
+                target_value=target_value,
+                focus=focus,
+                focus_value=step_focus_value,
+                group=group,
+                round=rep + 1 if reps > 1 else None,
+                label=label or None,
+                notes=intent.notes or None,
+                duration_min=round(duration, 2),
+            ),
+            assumption=step_assumption,
+        ))
+
+        # Отдых — часть своего круга. Последний круг тоже: без него
+        # объём набора не сходится с тем, что человек пробежал
+        # (6 по 200 через 200 = 2400 м, а не 1200).
+        if has_rest:
+            rest_focus_value: dict[str, Any] = {"zone": "Z2"}
+            # Темп отдыха виден в блоке круга: отдых 200 м — это
+            # «200 м по 5:30», а не просто «отдых».
+            rest_pace = _pace_for(ZONE_EASY, pace_by_zone)
+            if rest_pace:
+                rest_focus_value["pace_min_per_km"] = format_pace(rest_pace)
+            if reps > 1:
+                rest_focus_value["set_reps"] = reps
+                rest_focus_value["set_blocks"] = blocks_per_round
+                rest_focus_value["set_block"] = 2
+            steps.append(ComposedStep(
+                step=Step(
+                    id=f"{step_id_prefix}-r{rep + 1}",
+                    role=StepRole.REST,
+                    sport=intent.sport,
+                    target_type=intent.rest_type,
+                    target_value=float(intent.rest_value),
+                    focus=FocusType.HR,
+                    focus_value=rest_focus_value,
+                    group=group,
+                    round=rep + 1,
+                    label="отдых",
+                    duration_min=round(rest_min, 2),
+                ),
+            ))
+    return steps
+
 def _pace_for(zone: str, pace_by_zone: dict[str, float]) -> float | None:
     """Темп зоны. Лёгкий бег — «E» текущей формы плюс 12 секунд.
 
@@ -360,6 +399,62 @@ def _pace_for(zone: str, pace_by_zone: dict[str, float]) -> float | None:
     if zone == ZONE_EASY:
         return easy_pace_sec(pace_by_zone)
     return pace_by_zone.get(zone)
+
+
+def _intent_pace(intent: WorkoutIntent, zone: str,
+                 pace_by_zone: dict[str, float]) -> float | None:
+    """Темп шага по его намерению.
+
+    Трусца (`jog`) — лёгкая зона, но медленнее лёгкого бега: трусца
+    между отрезками должна быть отдыхом, а не лёгким пробежкой.
+    """
+    if intent.intent == "jog":
+        return jog_pace_sec(pace_by_zone)
+    return _pace_for(zone, pace_by_zone)
+
+
+def _repeat_group_steps(
+    intent: WorkoutIntent,
+    index: int,
+    athlete: Athlete,
+    pace_by_zone: dict[str, float],
+    notes: list[str],
+) -> list[ComposedStep]:
+    """Группа повторов: одна последовательность, повторённая reps раз.
+
+    Каждый круг — те же шаги в том же порядке, и у круга свой номер:
+    структуру тренировки видно по кругам, а не по плоскому списку шагов.
+    Объём считается по всем кругам: группа — это и есть работа.
+    """
+    steps: list[ComposedStep] = []
+    reps = max(1, intent.reps)
+    group = intent.label or "серия"
+    blocks = len(intent.steps)
+    for rep in range(reps):
+        for block_index, nested in enumerate(intent.steps, start=1):
+            built = _intent_steps(
+                nested,
+                f"s{index + 1}-r{rep + 1}b{block_index}",
+                athlete,
+                pace_by_zone,
+                notes,
+            )
+            for item in built:
+                step = item.step
+                focus_value = dict(step.focus_value or {})
+                focus_value["set_reps"] = reps
+                focus_value["set_blocks"] = blocks
+                focus_value["set_block"] = block_index
+                steps.append(ComposedStep(
+                    step=replace(
+                        step,
+                        focus_value=focus_value,
+                        group=group,
+                        round=rep + 1,
+                    ),
+                    assumption=item.assumption,
+                ))
+    return steps
 
 
 def _rest_minutes(intent: WorkoutIntent, pace_by_zone: dict[str, float]) -> float:
@@ -403,6 +498,7 @@ def _rest_label(intent: WorkoutIntent) -> str:
 
 
 def _focus_for(
+    intent: WorkoutIntent,
     zone: str,
     athlete: Athlete,
     pace_by_zone: dict[str, float],
@@ -413,7 +509,7 @@ def _focus_for(
     максимума пульса) — такой шаг задаётся темпом.
     """
     athlete_zone = athlete_zone_for(zone, athlete)
-    pace = _pace_for(zone, pace_by_zone)
+    pace = _intent_pace(intent, zone, pace_by_zone)
     if athlete_zone:
         value: dict[str, Any] = {"zone": athlete_zone}
         if pace:

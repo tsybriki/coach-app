@@ -47,6 +47,10 @@ class StepRole(StrEnum):
     REST = "rest"
     COOLDOWN = "cooldown"
     TRANSITION = "transition"
+    # Шаг-группа: последовательность шагов, повторённая reps раз.
+    # Сама группа не становится шагом тренировки — она разворачивается
+    # в круги.
+    REPEAT = "repeat"
 
 
 class TargetType(StrEnum):

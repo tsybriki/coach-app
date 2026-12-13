@@ -74,17 +74,17 @@ def _payload(**overrides):
 
 
 def test_parse_returns_name_sport_intents():
-    name, sport, intents, assumptions, source = parse_import(_payload())
+    parsed = parse_import(_payload())
 
-    assert name == "Интервальная тренировка"
-    assert sport is Sport.RUN
-    assert len(intents) == 3
-    assert assumptions == []
-    assert source == ""
+    assert parsed.name == "Интервальная тренировка"
+    assert parsed.sport is Sport.RUN
+    assert len(parsed.intents) == 3
+    assert parsed.assumptions == []
+    assert parsed.source_text == ""
 
 
 def test_parse_reads_step_fields():
-    _, _, intents, _, _ = parse_import(_payload())
+    intents = parse_import(_payload()).intents
 
     warmup = intents[0]
     assert warmup.role is StepRole.WARMUP
@@ -96,7 +96,7 @@ def test_parse_reads_step_fields():
 
 def test_parse_reads_reps_and_rest():
     """«8×400 через 200» — повторы и отдых."""
-    _, _, intents, _, _ = parse_import(_payload())
+    intents = parse_import(_payload()).intents
 
     work = intents[1]
     assert work.reps == 8
@@ -105,18 +105,18 @@ def test_parse_reads_reps_and_rest():
 
 
 def test_parse_reads_assumptions_and_source_text():
-    _, _, _, assumptions, source = parse_import(_payload(
+    parsed = parse_import(_payload(
         assumptions=["объём разминки — 3 км: в тексте не указан"],
         source_text="8 по 400 через 200",
     ))
 
-    assert assumptions == ["объём разминки — 3 км: в тексте не указан"]
-    assert source == "8 по 400 через 200"
+    assert parsed.assumptions == ["объём разминки — 3 км: в тексте не указан"]
+    assert parsed.source_text == "8 по 400 через 200"
 
 
 def test_step_sport_defaults_to_workout_sport():
     """Шаг без своего вида спорта наследует вид тренировки."""
-    _, _, intents, _, _ = parse_import(_payload())
+    intents = parse_import(_payload()).intents
 
     assert all(intent.sport is Sport.RUN for intent in intents)
 
@@ -129,7 +129,7 @@ def test_step_sport_can_differ():
         {"role": "work", "target_type": "time", "target_value": 15,
          "intent": "easy", "sport": "strength"},
     ])
-    _, _, intents, _, _ = parse_import(payload)
+    intents = parse_import(payload).intents
 
     assert intents[0].sport is Sport.RUN
     assert intents[1].sport is Sport.STRENGTH
@@ -218,9 +218,9 @@ def test_missing_steps_is_refused():
 
 def test_missing_intent_defaults_to_easy():
     """Намерение необязательно: без него — лёгкая работа."""
-    _, _, intents, _, _ = parse_import(_payload(steps=[
+    intents = parse_import(_payload(steps=[
         {"role": "work", "target_type": "distance", "target_value": 5000},
-    ]))
+    ])).intents
 
     assert intents[0].intent == "easy"
 
@@ -228,9 +228,21 @@ def test_missing_intent_defaults_to_easy():
 def test_unsupported_schema_version_is_refused():
     """Формат будет расширяться: старый импорт должен отличаться."""
     with pytest.raises(WorkoutImportError) as error:
-        parse_import(_payload(schema_version="2"))
+        parse_import(_payload(schema_version="99"))
 
     assert "версия" in str(error.value)
+
+
+def test_first_format_version_is_still_accepted():
+    """Файлы первого формата разбираются как раньше.
+
+    Второй формат — расширение первого: старый файл не должен вдруг
+    перестать импортироваться.
+    """
+    parsed = parse_import(_payload(schema_version="1"))
+
+    assert parsed.name == "Интервальная тренировка"
+    assert len(parsed.intents) == 3
 
 
 def test_missing_schema_version_is_allowed():
@@ -238,8 +250,8 @@ def test_missing_schema_version_is_allowed():
     payload = _payload()
     payload.pop("schema_version")
 
-    name, _, _, _, _ = parse_import(payload)
-    assert name == "Интервальная тренировка"
+    parsed = parse_import(payload)
+    assert parsed.name == "Интервальная тренировка"
 
 
 def test_import_error_is_composition_error():
@@ -265,10 +277,10 @@ def test_imported_intents_build_the_same_workout_as_text():
     """
     from app.domain.composition import build_steps
 
-    _, _, intents, assumptions, _ = parse_import(_payload())
+    parsed = parse_import(_payload())
 
-    composition = build_steps(intents, _athlete(), PACE,
-                              assumptions=assumptions)
+    composition = build_steps(parsed.intents, _athlete(), PACE,
+                              assumptions=parsed.assumptions)
 
     # Разминка и заминка — лёгкая зона пульса атлета.
     assert composition.steps[0].step.focus_value["zone"] == ZONE_ATHLETE_EASY
@@ -293,10 +305,10 @@ def test_intent_threshold_gives_threshold_zone():
     """Намерение «threshold» → пороговая зона."""
     from app.domain.composition import build_steps
 
-    _, _, intents, _, _ = parse_import(_payload(steps=[
+    intents = parse_import(_payload(steps=[
         {"role": "work", "target_type": "distance", "target_value": 5000,
          "intent": "threshold"},
-    ]))
+    ])).intents
     composition = build_steps(intents, _athlete(), PACE)
 
     assert composition.steps[0].step.focus_value["intent"] == "threshold"

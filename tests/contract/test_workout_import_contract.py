@@ -141,13 +141,13 @@ def test_example_passes_schema(validator: Draft202012Validator):
 
 def test_example_parses_in_domain():
     """Эталонный пример разбирается доменом."""
-    name, sport, intents, assumptions, source = parse_import(EXAMPLE)
+    parsed = parse_import(EXAMPLE)
 
-    assert name == "Интервальная тренировка"
-    assert sport is Sport.RUN
-    assert len(intents) == 3
-    assert assumptions == ["объём разминки — 3 км: в тексте не указан"]
-    assert source == "8 по 400 через 200"
+    assert parsed.name == "Интервальная тренировка"
+    assert parsed.sport is Sport.RUN
+    assert len(parsed.intents) == 3
+    assert parsed.assumptions == ["объём разминки — 3 км: в тексте не указан"]
+    assert parsed.source_text == "8 по 400 через 200"
 
 
 def test_schema_file_exists_and_is_readable():
@@ -164,11 +164,21 @@ def test_schema_step_fields_match_domain(schema: dict[str, Any]):
 
     Лишнее поле в схеме: автор пишет по схеме, домен его отвергает.
     Недостающее: формат неполон, и другая модель о нём не узнает.
-    """
-    from app.domain.workout_import import KNOWN_STEP_FIELDS
 
-    schema_fields = set(schema["$defs"]["step"]["properties"])
-    assert schema_fields == set(KNOWN_STEP_FIELDS)
+    Шаг в схеме — это `oneOf`: обычный шаг или группа повторов. Обе
+    формы проверяются отдельно: у них разные наборы полей.
+    """
+    from app.domain.workout_import import (
+        KNOWN_REPEAT_FIELDS,
+        KNOWN_STEP_FIELDS,
+    )
+
+    assert set(schema["$defs"]["stepPlain"]["properties"]) == set(
+        KNOWN_STEP_FIELDS
+    )
+    assert set(schema["$defs"]["stepRepeat"]["properties"]) == set(
+        KNOWN_REPEAT_FIELDS
+    )
 
 
 def test_schema_top_fields_match_domain(schema: dict[str, Any]):
@@ -180,10 +190,18 @@ def test_schema_top_fields_match_domain(schema: dict[str, Any]):
 
 
 def test_schema_roles_match_domain(schema: dict[str, Any]):
-    """Перечисление ролей в схеме — как в домене."""
-    schema_roles = set(schema["$defs"]["step"]["properties"]["role"]["enum"])
+    """Перечисление ролей в схеме — как в домене.
+
+    Роль группы повторов — отдельная: «repeat» не обычная роль шага,
+    а способ разложить одну последовательность на круги.
+    """
+    schema_roles = set(schema["$defs"]["stepPlain"]["properties"]["role"]["enum"])
     assert schema_roles == set(VALID_ROLES)
-    assert schema_roles == {role.value for role in StepRole}
+    # В домене роль группы одна — «repeat»; обычный шаг ею не бывает.
+    assert schema_roles | {"repeat"} == {role.value for role in StepRole}
+    assert schema["$defs"]["stepRepeat"]["properties"]["role"]["const"] == (
+        "repeat"
+    )
 
 
 def test_schema_target_types_match_domain(schema: dict[str, Any]):
@@ -196,7 +214,7 @@ def test_schema_target_types_match_domain(schema: dict[str, Any]):
     в двух местах.
     """
     schema_types = set(
-        schema["$defs"]["step"]["properties"]["target_type"]["enum"]
+        schema["$defs"]["stepPlain"]["properties"]["target_type"]["enum"]
     )
     assert schema_types == set(VALID_TARGET_TYPES)
     assert schema_types <= {target.value for target in TargetType}
@@ -220,7 +238,9 @@ def test_import_accepts_every_target_type_the_text_feature_accepts():
 
 def test_schema_intents_match_domain(schema: dict[str, Any]):
     """Перечисление намерений в схеме — как в домене."""
-    schema_intents = set(schema["$defs"]["step"]["properties"]["intent"]["enum"])
+    schema_intents = set(
+        schema["$defs"]["stepPlain"]["properties"]["intent"]["enum"]
+    )
     assert schema_intents == set(VALID_INTENTS)
 
 
@@ -230,7 +250,9 @@ def test_schema_intents_are_understood_by_composition(schema: dict[str, Any]):
     Иначе импорт принял бы намерение, которое потом не понимает сборка
     шагов, и тренировка получилась бы не той.
     """
-    schema_intents = set(schema["$defs"]["step"]["properties"]["intent"]["enum"])
+    schema_intents = set(
+        schema["$defs"]["stepPlain"]["properties"]["intent"]["enum"]
+    )
     assert schema_intents <= set(INTENT_ZONES)
 
 
@@ -332,9 +354,9 @@ def test_domain_accepts_what_text_parser_produces():
         "assumptions": ["что-то додумано"],
     }
 
-    _, _, intents, assumptions, _ = parse_import(payload)
-    assert [i.intent for i in intents] == ["easy", "threshold"]
-    assert assumptions == ["что-то додумано"]
+    parsed = parse_import(payload)
+    assert [i.intent for i in parsed.intents] == ["easy", "threshold"]
+    assert parsed.assumptions == ["что-то додумано"]
 
 
 # ------------------------------------------------------------------ отказы
@@ -488,10 +510,10 @@ def test_examples_in_documentation_parse_in_domain():
     for block in blocks:
         parsed = parse_import_batch(json.loads(block))
         assert parsed
-        for name, sport, intents, _, _ in parsed:
-            assert name
-            assert sport is not None
-            assert intents
+        for item in parsed:
+            assert item.name
+            assert item.sport is not None
+            assert item.intents
 
 
 # ------------------------------------------------------------------ формы входа
@@ -528,7 +550,7 @@ def test_domain_accepts_all_three_forms():
 
     for parsed in results:
         assert len(parsed) == 1
-        assert parsed[0][0] == EXAMPLE["name"]
+        assert parsed[0].name == EXAMPLE["name"]
     assert results[0] == results[1] == results[2]
 
 
