@@ -11,6 +11,9 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pydantic>=2.9",
+    # jsonschema — проверка формата импорта по схеме-контракту: файл
+    # сверяется с отдельным артефактом до разбора.
+    "jsonschema>=4.26",
 ]
 
 [project.optional-dependencies]
@@ -21,10 +24,7 @@ dev = [
     "ruff>=0.8",
     # Pillow — для tools/render_icons.py: рисует иконки приложения из
     # мастер-файла. Приложению он не нужен.
-    "pillow>=10",
-    # jsonschema — для контрактных тестов формата импорта тренировки:
-    # схема проверяется машинно, а не на глаз.
-    "jsonschema>=4.26",
+    # pillow>=10,
 ]
 
 [tool.setuptools.packages.find]

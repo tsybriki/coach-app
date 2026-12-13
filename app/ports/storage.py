@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.domain.composition import WorkoutIntent
 from app.domain.entities import (
@@ -23,6 +23,19 @@ from app.domain.entities import (
 )
 from app.domain.enums import Sport
 from app.domain.methodology import DanielsPaces, MethodPlan
+
+
+class FormatContract(Protocol):
+    """Контракт формата: JSON Schema, по которой принимается файл.
+
+    Схема — отдельный артефакт репозитория: по ней пишет JSON другая
+    модель, а приложение проверяет файл **до** разбора. Порт отдаёт
+    список нарушений, а не текст: что именно не так — решает вызывающий.
+    """
+
+    def errors(self, payload: Any) -> list[str]:
+        """Нарушения формата — по одному на каждое, понятным текстом."""
+        ...
 
 
 class SeasonRepo(Protocol):

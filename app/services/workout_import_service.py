@@ -13,6 +13,13 @@
   выбирает пользователь;
 - тренировки **не привязываются** ни к чему автоматически: ни к факту,
   ни к окну.
+
+**Проверка формата — отдельным шагом до разбора.** Файл сначала
+сверяется со схемой формата (отдельный артефакт репозитория), и только
+потом разбирается доменом. Схема отвечает на вопрос «такой файл вообще
+подходит по форме», домен — «что в нём написано». Смешивать их нельзя:
+иначе автор файла, который писал по схеме, получает отказ с доменным
+текстом и не понимает, что не так.
 """
 from __future__ import annotations
 
@@ -21,6 +28,9 @@ from typing import Any
 from app.domain.composition import WorkoutIntent
 from app.domain.entities import Request, Week, Workout
 from app.domain.enums import WeekStatus
+from app.domain.workout_import import WorkoutImportError
+from app.domain.workout_import_batch import parse_import_batch
+from app.ports.storage import FormatContract
 from app.services.week_lifecycle import TransitionError, recompute_load_target
 
 
@@ -39,6 +49,41 @@ def import_allowed(week: Week | None) -> bool:
     if week is None:
         return True
     return week.status is WeekStatus.PROPOSED
+
+
+class FormatError(WorkoutImportError):
+    """Файл не соответствует схеме формата.
+
+    Отдельный класс — чтобы отличить «файл не той формы» от «в файле
+    непонятное содержание»: автору файла это разные вещи.
+    """
+
+
+def check_format(contract: FormatContract, payload: Any) -> None:
+    """Проверить формат файла по схеме — до разбора.
+
+    Схема — контракт для автора файла. Нарушения перечисляются все сразу,
+    а не по одному: править файл по одному нарушению за заходом — долго.
+
+    Схемы нет (нет файла, он нечитаем) — проверки нет: импорт работает,
+    формат проверяет домен. Это деградация, а не отказ.
+    """
+    errors = contract.errors(payload)
+    if not errors:
+        return
+    listed = "; ".join(errors[:10])
+    if len(errors) > 10:
+        listed += f"; и ещё {len(errors) - 10}"
+    raise FormatError(f"файл не проходит контракт формата: {listed}")
+
+
+def parse_import_checked(contract: FormatContract, payload: Any):
+    """Формат → проверка по схеме → разбор доменом.
+
+    Два шага, и они не меняются местами: сначала форма, потом смысл.
+    """
+    check_format(contract, payload)
+    return parse_import_batch(payload)
 
 
 def check_import_allowed(week: Week | None) -> None:

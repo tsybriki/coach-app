@@ -156,6 +156,19 @@ def _positive_int(value: Any, field: str, default: int) -> int:
     return value
 
 
+def check_version(payload: dict[str, Any]) -> None:
+    """Версия формата — как в коде, так и в обёртке батча.
+
+    Проверка была только у одной тренировки, а версия в обёртке — то
+    же поле — молча игнорировалась: файл нового формата в обёртке проходил
+    как старый.
+    """
+    version = payload.get("schema_version")
+    if version is not None and str(version) != IMPORT_FORMAT_VERSION:
+        _fail(f"версия формата «{version}» не поддерживается "
+              f"(ждалась «{IMPORT_FORMAT_VERSION}»)")
+
+
 def parse_import(payload: Any) -> tuple[str, Sport, list[WorkoutIntent], list[str], str]:
     """JSON импорта → название, вид спорта, намерения, допущения, текст.
 
@@ -169,17 +182,19 @@ def parse_import(payload: Any) -> tuple[str, Sport, list[WorkoutIntent], list[st
     if unknown:
         _fail(f"неизвестные поля: {', '.join(sorted(unknown))}")
 
-    version = payload.get("schema_version")
-    if version is not None and str(version) != IMPORT_FORMAT_VERSION:
-        _fail(f"версия формата «{version}» не поддерживается "
-              f"(ждалась «{IMPORT_FORMAT_VERSION}»)")
+    check_version(payload)
 
     name = payload.get("name")
     if not isinstance(name, str) or not name.strip():
         _fail("не указано название тренировки")
     name = name.strip()
 
-    sport = _sport(payload.get("sport"), Sport.RUN)
+    # Вид спорта у тренировки обязателен: по контракту формата он есть
+    # всегда, а «не бег, а плавание» молча превратилось бы в бег.
+    sport_value = payload.get("sport")
+    if sport_value is None:
+        _fail("не указан вид спорта")
+    sport = _sport(sport_value, Sport.RUN)
 
     steps_raw = payload.get("steps")
     if not isinstance(steps_raw, list) or not steps_raw:

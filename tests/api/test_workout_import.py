@@ -400,6 +400,29 @@ def test_preview_accepts_batch_of_three(client: TestClient, data_root: Path):
     ]
 
 
+def test_preview_rejects_file_that_breaks_the_contract(client: TestClient,
+                                                        data_root: Path):
+    """Файл не по контракту формата — отказ, и сказано где.
+
+    Проверка формата — отдельный шаг до разбора: схема отвечает на
+    вопрос «такой ли файл по форме».
+    """
+    _seed(data_root)
+    payload = {"workouts": [
+        ONE_WORKOUT,
+        {"name": "Сломанная", "sport": "run",
+         "steps": [{"role": "work", "target_type": "distance",
+                    "target_value": 1000, "intent": "супермарафон"}]},
+    ]}
+    response = client.post("/api/v1/import/preview", json={
+        "payload": payload, "season_week": 7})
+
+    assert response.status_code == 400
+    message = response.json()["error"]["message"]
+    assert "не проходит контракт формата" in message, message
+    assert "тренировка 2" in message, message
+
+
 def test_preview_error_names_the_broken_workout(client: TestClient,
                                                data_root: Path):
     """Ошибка говорит, в какой тренировке.

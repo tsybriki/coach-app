@@ -32,6 +32,7 @@ from app.domain.enums import Sport
 from app.domain.workout_import import (
     KNOWN_BATCH_FIELDS,
     WorkoutImportError,
+    check_version,
     parse_import,
 )
 
@@ -93,6 +94,7 @@ def _extract_items(payload: Any) -> list[Any]:
             raise WorkoutImportError(
                 f"неизвестные поля: {', '.join(sorted(unknown))}"
             )
+        check_version(payload)
         inner = payload["workouts"]
         if not isinstance(inner, list):
             raise WorkoutImportError("поле «workouts» — не список")

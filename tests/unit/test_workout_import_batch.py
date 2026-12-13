@@ -196,3 +196,27 @@ def test_batch_rejects_garbage():
     """Мусор — отказ, а не пустой импорт."""
     with pytest.raises(WorkoutImportError):
         parse_import_batch([1, 2, 3])
+
+
+def test_unsupported_version_in_wrapper_is_refused():
+    """Версия формата в обёртке — то же поле, что и у одной тренировки.
+
+    Раньше версия проверялась только у одной тренировки, а в обёртке
+    молча игнорировалась: файл нового формата в обёртке проходил как
+    старый.
+    """
+    payload = {"workouts": [_workout()], "schema_version": "2"}
+
+    with pytest.raises(WorkoutImportError) as error:
+        parse_import_batch(payload)
+
+    assert "версия формата" in str(error.value)
+
+
+def test_supported_version_in_wrapper_is_allowed():
+    """Версия «1» в обёртке — обычный импорт."""
+    payload = {"workouts": [_workout()], "schema_version": "1"}
+
+    parsed = parse_import_batch(payload)
+
+    assert len(parsed) == 1

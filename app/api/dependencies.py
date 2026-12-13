@@ -13,6 +13,7 @@ from pathlib import Path
 from fastapi import Request
 
 from app.adapters.composer import MiniMaxComposer
+from app.adapters.contract import SchemaContractAdapter, schema_path
 from app.adapters.garmin import GarminActivityPort, GarminFitPort
 from app.adapters.storage.files import FileStorage
 from app.adapters.storage.ports import (
@@ -32,6 +33,7 @@ from app.ports.storage import (
     DetailRepo,
     ExternalSourceError,
     FactRepo,
+    FormatContract,
     MethodologyRepo,
     NarratorPort,
     SeasonRepo,
@@ -118,6 +120,7 @@ class AppContainer:
     detail_importer: DetailImporter
     composer: WorkoutComposer
     composer_port: WorkoutComposerPort
+    contract: FormatContract
 
 
 def build_container(data_root: Path | None = None) -> AppContainer:
@@ -202,6 +205,7 @@ def build_container(data_root: Path | None = None) -> AppContainer:
         detail_importer=detail_importer,
         composer=WorkoutComposer(composer_port),
         composer_port=composer_port,
+        contract=SchemaContractAdapter(schema_path()),
     )
 
 

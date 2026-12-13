@@ -563,11 +563,13 @@ def import_preview(payload: ImportIn,
     """
     from app.domain.composition import CompositionError, build_steps
     from app.domain.workout_import import WorkoutImportError
-    from app.domain.workout_import_batch import parse_import_batch
+    from app.services.workout_import_service import parse_import_checked
 
     try:
         raw = _import_payload(payload)
-        parsed = parse_import_batch(raw)
+        # Формат — сначала, разбор — потом: схема отвечает на вопрос
+        # «такой ли файл по форме», домен — «что в нём написано».
+        parsed = parse_import_checked(container.contract, raw)
     except WorkoutImportError as error:
         return fail(container, "invalid_request", str(error))
     except CompositionError as error:
@@ -1317,9 +1319,9 @@ def _bulk_import_workouts(
     не происходит — факт пользователь ставит сам.
     """
     from app.domain.composition import build_steps
-    from app.domain.workout_import_batch import parse_import_batch
     from app.services.workout_import_service import (
         check_import_allowed,
+        parse_import_checked,
         week_with_imported,
         workouts_from_intents,
     )
@@ -1334,7 +1336,7 @@ def _bulk_import_workouts(
     raw = command.args.get("payload")
     if raw is None and command.args.get("text") is not None:
         raw = _import_payload(ImportIn(text=str(command.args["text"])))
-    items = parse_import_batch(raw)
+    items = parse_import_checked(container.contract, raw)
 
     athlete = container.athlete_repo.get()
     paces = container.methodology_repo.training_paces()
