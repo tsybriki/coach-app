@@ -33,7 +33,7 @@ def _workout(name: str = "Лёгкий бег", target: int = 8000) -> dict:
 
 def test_batch_accepts_wrapper():
     """Обёртка `{workouts: [...]}` — рекомендуемая форма."""
-    parsed = parse_import_batch({"workouts": [_workout()]})
+    parsed = parse_import_batch({"workouts": [_workout()]}).workouts
 
     assert len(parsed) == 1
     item = parsed[0]
@@ -44,14 +44,14 @@ def test_batch_accepts_wrapper():
 
 def test_batch_accepts_plain_array():
     """Массив тренировок — тоже форма."""
-    parsed = parse_import_batch([_workout("Первая"), _workout("Вторая")])
+    parsed = parse_import_batch([_workout("Первая"), _workout("Вторая")]).workouts
 
     assert [item.name for item in parsed] == ["Первая", "Вторая"]
 
 
 def test_batch_accepts_single_workout():
     """Одна тренировка — тоже форма: батч из одного."""
-    parsed = parse_import_batch(_workout())
+    parsed = parse_import_batch(_workout()).workouts
 
     assert len(parsed) == 1
     assert parsed[0].name == "Лёгкий бег"
@@ -62,9 +62,9 @@ def test_all_three_forms_give_the_same_result():
 
     Иначе формат зависел бы от того, как автор обернул данные.
     """
-    one = parse_import_batch(_workout())
-    wrapped = parse_import_batch({"workouts": [_workout()]})
-    listed = parse_import_batch([_workout()])
+    one = parse_import_batch(_workout()).workouts
+    wrapped = parse_import_batch({"workouts": [_workout()]}).workouts
+    listed = parse_import_batch([_workout()]).workouts
 
     assert one == wrapped == listed
 
@@ -78,7 +78,7 @@ def test_batch_parses_several_workouts():
         _workout("Лёгкий бег"),
         _workout("Интервалы", 4800),
         _workout("Длинный бег", 14000),
-    ]})
+    ]}).workouts
 
     assert [item.name for item in parsed] == [
         "Лёгкий бег", "Интервалы", "Длинный бег",
@@ -92,7 +92,7 @@ def test_batch_keeps_assumptions_per_workout():
     second = _workout("Вторая")
     second["assumptions"] = ["объём заминки придуман"]
 
-    parsed = parse_import_batch({"workouts": [first, second]})
+    parsed = parse_import_batch({"workouts": [first, second]}).workouts
 
     assert parsed[0].assumptions == ["разминка не указана"]
     assert parsed[1].assumptions == ["объём заминки придуман"]
@@ -108,7 +108,7 @@ def test_batch_keeps_steps_per_workout():
     ]
     second = _workout("Вторая")
 
-    parsed = parse_import_batch({"workouts": [first, second]})
+    parsed = parse_import_batch({"workouts": [first, second]}).workouts
 
     assert len(parsed[0].intents) == 2
     assert len(parsed[1].intents) == 1
@@ -217,7 +217,7 @@ def test_supported_version_in_wrapper_is_allowed():
     """Версия «1» в обёртке — обычный импорт."""
     payload = {"workouts": [_workout()], "schema_version": "1"}
 
-    parsed = parse_import_batch(payload)
+    parsed = parse_import_batch(payload).workouts
 
     assert len(parsed) == 1
 
@@ -226,7 +226,7 @@ def test_second_version_in_wrapper_is_allowed():
     """Версия «2» — нынешний формат: дата, группы, трусца."""
     payload = {"workouts": [_workout()], "schema_version": "2"}
 
-    parsed = parse_import_batch(payload)
+    parsed = parse_import_batch(payload).workouts
 
     assert len(parsed) == 1
 
@@ -238,7 +238,7 @@ def test_dates_survive_the_batch():
     second = _workout("Вторая")
     second["date"] = "2026-12-15"
 
-    parsed = parse_import_batch({"workouts": [first, second]})
+    parsed = parse_import_batch({"workouts": [first, second]}).workouts
 
     assert parsed[0].date.isoformat() == "2026-12-14"
     assert parsed[1].date.isoformat() == "2026-12-15"

@@ -40,7 +40,7 @@ Coach App — приложение-тренер: операционный кон
 - `composition.py` — 594 строк
 - `derivations.py` — 626 строк
 - `entities.py` — 703 строк
-- `enums.py` — 152 строк
+- `enums.py` — 168 строк
 - `feedback.py` — 293 строк
 - `key_work.py` — 282 строк
 - `methodology.py` — 1482 строк
@@ -48,8 +48,8 @@ Coach App — приложение-тренер: операционный кон
 - `report.py` — 819 строк
 - `session_name.py` — 221 строк
 - `slot_rules.py` — 73 строк
-- `workout_import.py` — 393 строк
-- `workout_import_batch.py` — 103 строк
+- `workout_import.py` — 395 строк
+- `workout_import_batch.py` — 156 строк
 - `workout_types.py` — 243 строк
 
 ### `app/ports/` — Контракты внешнего мира: хранилище, активности, нарратор, часы.
@@ -64,10 +64,11 @@ Coach App — приложение-тренер: операционный кон
 - `detail_import.py` — 89 строк
 - `form_metrics.py` — 112 строк
 - `goal_feasibility.py` — 183 строк
+- `import_replace.py` — 84 строк
 - `week_lifecycle.py` — 605 строк
 - `week_planner.py` — 1431 строк
 - `week_proposal.py` — 810 строк
-- `workout_import_service.py` — 210 строк
+- `workout_import_service.py` — 233 строк
 
 ### `app/adapters/` — Реализации контрактов. Здесь живёт знание о форматах: файлы, сеть, ответы Garmin.
 
@@ -81,7 +82,7 @@ Coach App — приложение-тренер: операционный кон
 
 - `dependencies.py` — 250 строк
 - `install.py` — 46 строк
-- `routes.py` — 1932 строк
+- `routes.py` — 1939 строк
 
 ## Спецификации
 

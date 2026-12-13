@@ -91,6 +91,22 @@ class Verdict(StrEnum):
     SUBSTITUTED = "substituted"
 
 
+class ImportAction(StrEnum):
+    """Режим импорта: что импорт делает с открытой неделей.
+
+    `add` — только добавить. `replace_runs` — заменить невыполненный
+    бег, остальные виды спорта оставить. `replace_week` — заменить все
+    невыполненные тренировки.
+
+    Без режима импорт только добавляет: удалять то, что человек уже
+    собрал, можно лишь по явному указанию.
+    """
+
+    ADD = "add"
+    REPLACE_RUNS = "replace_runs"
+    REPLACE_WEEK = "replace_week"
+
+
 class CommandType(StrEnum):
     """Типы команд. Любое изменение состояния — команда."""
 

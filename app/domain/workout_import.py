@@ -107,7 +107,9 @@ KNOWN_TOP_FIELDS = (
 # Обёртка `{workouts: [...]}` — рекомендуемая форма для нескольких
 # тренировок: в ней можно добавить поля уровня импорта, не задев
 # формат самой тренировки.
-KNOWN_BATCH_FIELDS = ("workouts", "schema_version")
+#
+# `action` — режим импорта: что он делает с открытой неделей.
+KNOWN_BATCH_FIELDS = ("workouts", "schema_version", "action")
 
 
 class WorkoutImportError(CompositionError):

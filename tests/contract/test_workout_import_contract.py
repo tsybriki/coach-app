@@ -508,7 +508,7 @@ def test_examples_in_documentation_parse_in_domain():
     assert blocks
 
     for block in blocks:
-        parsed = parse_import_batch(json.loads(block))
+        parsed = parse_import_batch(json.loads(block)).workouts
         assert parsed
         for item in parsed:
             assert item.name
@@ -546,7 +546,7 @@ def test_domain_accepts_all_three_forms():
         EXAMPLE,
         [EXAMPLE],
     ]
-    results = [parse_import_batch(form) for form in forms]
+    results = [parse_import_batch(form).workouts for form in forms]
 
     for parsed in results:
         assert len(parsed) == 1
@@ -572,7 +572,7 @@ def test_schema_and_domain_agree_on_every_form(
     for form in forms:
         schema_ok = not list(validator.iter_errors(form))
         try:
-            parse_import_batch(form)
+            _ = parse_import_batch(form).workouts
             domain_ok = True
         except Exception:
             domain_ok = False
@@ -619,7 +619,7 @@ def test_batch_example_from_documentation_parses_in_domain():
     assert multi
 
     for block in multi:
-        parsed = parse_import_batch(json.loads(block))
+        parsed = parse_import_batch(json.loads(block)).workouts
         assert len(parsed) >= 2, "в примере должно быть несколько тренировок"
 
 

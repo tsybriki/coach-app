@@ -437,3 +437,84 @@ test('вставляется несколько тренировок за раз
   /* В команду едет исходный JSON целиком — со всеми тренировками. */
   assert.equal(sent[0].args.text, IMPORT_BATCH_JSON);
 });
+
+/* ------------------------------------------------------------------ режим импорта */
+
+test('обычный импорт не пугает заменой', async () => {
+  await loadApp({importResult: IMPORT_RESULT});
+
+  await openImport();
+  document.querySelector('#import-text').value = IMPORT_JSON;
+  click(document.querySelector('#import-run'));
+  await waitFor(() => document.querySelector('#import-add'));
+
+  /* Без режима замены нет — и лишней плашки тоже. */
+  assert.ok(!document.querySelector('#import-mode'),
+    'для обычного импорта режим показывать не надо');
+  assert.equal(document.querySelector('#import-add').textContent,
+    'Добавить в неделю');
+});
+
+test('режим замены бега показан до применения', async () => {
+  await loadApp({importResult: {...IMPORT_RESULT, action: 'replace_runs'}});
+
+  await openImport();
+  document.querySelector('#import-text').value = IMPORT_JSON;
+  click(document.querySelector('#import-run'));
+  await waitFor(() => document.querySelector('#import-add'));
+
+  const note = document.querySelector('#import-mode');
+  assert.ok(note, 'режим замены должен быть виден до подтверждения');
+  assert.match(note.textContent, /Беговые тренировки недели будут заменены/);
+  assert.match(document.querySelector('#import-add').textContent,
+    /Заменить бег и добавить/);
+});
+
+test('режим замены недели показан до применения', async () => {
+  await loadApp({importResult: {...IMPORT_RESULT, action: 'replace_week'}});
+
+  await openImport();
+  document.querySelector('#import-text').value = IMPORT_JSON;
+  click(document.querySelector('#import-run'));
+  await waitFor(() => document.querySelector('#import-add'));
+
+  const note = document.querySelector('#import-mode');
+  assert.ok(note, 'режим замены должен быть виден до подтверждения');
+  assert.match(note.textContent, /Тренировки недели будут заменены/);
+  assert.match(document.querySelector('#import-add').textContent,
+    /Заменить неделю и добавить/);
+});
+
+test('в команду импорта едет исходный JSON с режимом', async () => {
+  const sent = [];
+  const replaceJson = JSON.stringify({
+    action: 'replace_runs',
+    workouts: [
+      {
+        name: 'Новый бег',
+        sport: 'run',
+        steps: [
+          {role: 'work', target_type: 'distance', target_value: 5000,
+           intent: 'easy'},
+        ],
+      },
+    ],
+  });
+  await loadApp({
+    importResult: {...IMPORT_RESULT, action: 'replace_runs'},
+    onCommand: (command) => {
+      sent.push(command);
+      return Promise.resolve({version: 43, data: {status: 'applied'}});
+    },
+  });
+
+  await openImport();
+  document.querySelector('#import-text').value = replaceJson;
+  click(document.querySelector('#import-run'));
+  await waitFor(() => document.querySelector('#import-add'));
+  click(document.querySelector('#import-add'));
+  await waitFor(() => sent.length > 0);
+
+  /* Режим разбирает сервер: команда несёт исходный JSON целиком. */
+  assert.equal(sent[0].args.text, replaceJson);
+});

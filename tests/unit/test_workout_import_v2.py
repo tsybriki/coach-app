@@ -325,7 +325,7 @@ def test_i73_swim_placeholder_imports():
                 {"role": "work", "target_type": "time", "target_value": 45},
             ],
         }],
-    })
+    }).workouts
 
     assert len(parsed) == 1
     assert parsed[0].sport is Sport.SWIM
@@ -386,7 +386,7 @@ def test_i73_swim_does_not_count_into_run_distance():
                 {"role": "work", "target_type": "time", "target_value": 45},
             ],
         }],
-    })
+    }).workouts
 
     pairs = []
     for index, item in enumerate(parsed):

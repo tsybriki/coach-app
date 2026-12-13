@@ -568,7 +568,7 @@ def import_preview(payload: ImportIn,
         raw = _import_payload(payload)
         # Формат — сначала, разбор — потом: схема отвечает на вопрос
         # «такой ли файл по форме», домен — «что в нём написано».
-        parsed = parse_import_checked(container.contract, raw)
+        batch = parse_import_checked(container.contract, raw)
     except WorkoutImportError as error:
         return fail(container, "invalid_request", str(error))
     except CompositionError as error:
@@ -582,7 +582,7 @@ def import_preview(payload: ImportIn,
     pace_by_zone = paces.pace_by_zone(athlete.vdot) if athlete.vdot else {}
 
     workouts: list[dict[str, Any]] = []
-    for item in parsed:
+    for item in batch.workouts:
         try:
             composition = build_steps(
                 item.intents,
@@ -598,7 +598,12 @@ def import_preview(payload: ImportIn,
             )
         )
 
-    return ok(container, {"workouts": workouts})
+    # Режим импорта — в ответе: пользователь должен видеть, что неделя
+    # будет заменена, до того как он это подтвердит.
+    return ok(container, {
+        "workouts": workouts,
+        "action": batch.action.value,
+    })
 
 
 @router.get("/slots")
@@ -1321,9 +1326,9 @@ def _bulk_import_workouts(
     """
     from app.domain.composition import build_steps
     from app.services.workout_import_service import (
+        apply_import,
         check_import_allowed,
         parse_import_checked,
-        week_with_imported,
         workouts_from_intents,
     )
 
@@ -1337,14 +1342,14 @@ def _bulk_import_workouts(
     raw = command.args.get("payload")
     if raw is None and command.args.get("text") is not None:
         raw = _import_payload(ImportIn(text=str(command.args["text"])))
-    items = parse_import_checked(container.contract, raw)
+    batch = parse_import_checked(container.contract, raw)
 
     athlete = container.athlete_repo.get()
     paces = container.methodology_repo.training_paces()
     pace_by_zone = paces.pace_by_zone(athlete.vdot) if athlete.vdot else {}
 
     pairs: list[tuple[Request, Workout]] = []
-    for item in items:
+    for item in batch.workouts:
         composition = build_steps(
             item.intents,
             athlete=athlete,
@@ -1373,8 +1378,10 @@ def _bulk_import_workouts(
     if week is None:
         week = _empty_week_for_import(season_week, container)
 
-    updated = week_with_imported(week, pairs)
-    return updated
+    # Факты недели — чтобы замена не тронула выполненное. Связь хранится
+    # с обеих сторон (I44), и смотреть надо на обе.
+    actuals = container.fact_repo.list_for_week(season_week)
+    return apply_import(week, pairs, batch.action, actuals)
 
 
 def _empty_week_for_import(season_week: int,

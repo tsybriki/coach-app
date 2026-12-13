@@ -116,7 +116,7 @@ def test_i70_missing_schema_does_not_break_import():
     without_schema = SchemaContractAdapter(None)
 
     assert without_schema.errors({"workouts": [WORKOUT]}) == []
-    parsed = parse_import_checked(without_schema, {"workouts": [WORKOUT]})
+    parsed = parse_import_checked(without_schema, {"workouts": [WORKOUT]}).workouts
     assert len(parsed) == 1
 
 
@@ -150,7 +150,7 @@ def test_i70_format_and_domain_agree(contract):
     for payload, should_pass in cases:
         by_schema = not contract.errors(payload)
         try:
-            parse_import_batch(payload)
+            _ = parse_import_batch(payload).workouts
             by_domain = True
         except WorkoutImportError:
             by_domain = False

@@ -27,11 +27,12 @@ from datetime import date
 from typing import Any
 
 from app.domain.composition import WorkoutIntent
-from app.domain.entities import Request, Week, Workout
-from app.domain.enums import WeekStatus
-from app.domain.workout_import import ImportedWorkout, WorkoutImportError
-from app.domain.workout_import_batch import parse_import_batch
+from app.domain.entities import ActualSession, Request, Week, Workout
+from app.domain.enums import ImportAction, WeekStatus
+from app.domain.workout_import import WorkoutImportError
+from app.domain.workout_import_batch import ImportedBatch, parse_import_batch
 from app.ports.storage import FormatContract
+from app.services.import_replace import week_without_replaced
 from app.services.week_lifecycle import TransitionError, recompute_load_target
 
 
@@ -81,10 +82,12 @@ def check_format(contract: FormatContract, payload: Any) -> None:
 def parse_import_checked(
     contract: FormatContract,
     payload: Any,
-) -> list[ImportedWorkout]:
+) -> ImportedBatch:
     """Формат → проверка по схеме → разбор доменом.
 
     Два шага, и они не меняются местами: сначала форма, потом смысл.
+
+    Возвращается разобранный импорт целиком: режим и тренировки.
     """
     check_format(contract, payload)
     return parse_import_batch(payload)
@@ -208,3 +211,23 @@ def week_with_imported(
     # Цель недели пересчитывается: импортированные тренировки стали
     # частью плана, и счётчики «N из M» должны их учитывать.
     return recompute_load_target(updated)
+
+
+def apply_import(
+    week: Week,
+    pairs: list[tuple[Request, Workout]],
+    action: ImportAction,
+    actuals: list[ActualSession] | None = None,
+) -> Week:
+    """Импорт в неделю целиком: сначала замена, потом добавление.
+
+    **Порядок — правило, а не деталь.** Если сначала добавить, а потом
+    заменить, замена снесёт и только что добавленные тренировки: они
+    тоже беговые и тоже невыполненные.
+
+    `action` — режим импорта: `add` ничего не убирает, `replace_runs`
+    убирает невыполненный бег, `replace_week` — все невыполненные
+    тренировки. Выполненные не уходят никогда: к ним привязан факт.
+    """
+    cleaned = week_without_replaced(week, action, actuals)
+    return week_with_imported(cleaned, pairs)

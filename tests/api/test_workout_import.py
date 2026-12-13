@@ -94,6 +94,14 @@ ONE_WORKOUT = {
     ],
 }
 
+SWIM_WORKOUT = {
+    "name": "Бассейн",
+    "sport": "swim",
+    "steps": [
+        {"role": "work", "target_type": "time", "target_value": 45},
+    ],
+}
+
 TWO_WORKOUTS = {
     "workouts": [
         ONE_WORKOUT,
@@ -615,3 +623,173 @@ def test_removing_imported_workout_updates_counters(client: TestClient,
     after = _week(client)["load_target"]
     assert after["sessions"] == before["sessions"] - 1
     assert after["distance_m"] < before["distance_m"]
+
+
+# ------------------------------------------------------------------ режимы импорта
+
+
+def test_i75_preview_reports_the_import_mode(client: TestClient,
+                                             data_root: Path):
+    """Предпросмотр говорит, что импорт сделает с неделей.
+
+    Человек должен видеть режим до того, как подтвердит импорт:
+    замена недели — не то же, что добавление.
+    """
+    _seed(data_root)
+    response = _preview(client, {
+        "action": "replace_runs", "workouts": [ONE_WORKOUT],
+    })
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["data"]["action"] == "replace_runs"
+
+
+def test_i75_preview_without_mode_reports_add(client: TestClient,
+                                              data_root: Path):
+    """Без режима — `add`."""
+    _seed(data_root)
+    response = _preview(client, TWO_WORKOUTS)
+
+    assert response.json()["data"]["action"] == "add"
+
+
+def test_i75_import_without_mode_only_adds(client: TestClient,
+                                            data_root: Path):
+    """Импорт без режима ничего не убирает."""
+    version = _seed(data_root)
+    response = _import_cmd(client, version, ONE_WORKOUT)
+    assert response.status_code == 200, response.json()
+    version = response.json()["version"]
+
+    response = _import_cmd(client, version, ONE_WORKOUT, cid="imp-2")
+    assert response.status_code == 200, response.json()
+
+    week = _week(client)
+    assert len(week["workouts"]) == 2
+
+
+def test_i75_replace_runs_replaces_the_run(client: TestClient,
+                                           data_root: Path):
+    """`replace_runs` убирает невыполненный бег и ставит новый."""
+    version = _seed(data_root)
+    response = _import_cmd(client, version, ONE_WORKOUT)
+    assert response.status_code == 200, response.json()
+    version = response.json()["version"]
+
+    response = _import_cmd(client, version, {
+        "action": "replace_runs", "workouts": [{
+            "name": "Новый бег", "sport": "run",
+            "steps": [{"role": "work", "target_type": "distance",
+                       "target_value": 5000, "intent": "easy"}],
+        }],
+    }, cid="imp-replace")
+    assert response.status_code == 200, response.json()
+
+    week = _week(client)
+    assert len(week["workouts"]) == 1
+    assert week["workouts"][0]["objective"]["name"] == "Новый бег"
+
+
+def test_i76_replace_runs_keeps_the_swim(client: TestClient,
+                                          data_root: Path):
+    """`replace_runs` не трогает плавание."""
+    version = _seed(data_root)
+    response = _import_cmd(client, version, {
+        "workouts": [ONE_WORKOUT, SWIM_WORKOUT],
+    })
+    assert response.status_code == 200, response.json()
+    version = response.json()["version"]
+
+    response = _import_cmd(client, version, {
+        "action": "replace_runs", "workouts": [{
+            "name": "Новый бег", "sport": "run",
+            "steps": [{"role": "work", "target_type": "distance",
+                       "target_value": 5000, "intent": "easy"}],
+        }],
+    }, cid="imp-replace")
+    assert response.status_code == 200, response.json()
+
+    week = _week(client)
+    names = [w["objective"]["name"] for w in week["workouts"]]
+    assert names == ["Бассейн", "Новый бег"]
+
+
+def test_i75_replace_week_replaces_everything(client: TestClient,
+                                              data_root: Path):
+    """`replace_week` убирает все невыполненные тренировки."""
+    version = _seed(data_root)
+    response = _import_cmd(client, version, {
+        "workouts": [ONE_WORKOUT, SWIM_WORKOUT],
+    })
+    assert response.status_code == 200, response.json()
+    version = response.json()["version"]
+
+    response = _import_cmd(client, version, {
+        "action": "replace_week", "workouts": [{
+            "name": "Новый бег", "sport": "run",
+            "steps": [{"role": "work", "target_type": "distance",
+                       "target_value": 5000, "intent": "easy"}],
+        }],
+    }, cid="imp-replace")
+    assert response.status_code == 200, response.json()
+
+    week = _week(client)
+    assert [w["objective"]["name"] for w in week["workouts"]] == ["Новый бег"]
+
+
+def test_i77_completed_workout_survives_replace_week(client: TestClient,
+                                                      data_root: Path):
+    """Выполненное не уходит: к нему привязан факт.
+
+    Факт — это сделанная работа; замена плана её не отменяет.
+    """
+    from app.domain.entities import ActualSession
+    from app.domain.enums import FactSource, Sport
+
+    version = _seed(data_root)
+    response = _import_cmd(client, version, ONE_WORKOUT)
+    assert response.status_code == 200, response.json()
+    version = response.json()["version"]
+
+    week = _week(client)
+    workout_id = week["workouts"][0]["id"]
+    storage = FileStorage(data_root)
+    storage.upsert(ActualSession(
+        id="a1", date=date(2026, 11, 23), sport=Sport.RUN, duration_min=60,
+        distance_m=10000.0, source=FactSource.GARMIN, external_id="ext-1",
+    ))
+    response = client.post("/api/v1/commands", json={
+        "id": "cmd-link", "type": "link_actual",
+        "args": {"season_week": 7, "actual_id": "a1",
+                 "workout_id": workout_id},
+        "reason": "связываю факт с тренировкой",
+        "expected_version": version,
+    })
+    assert response.status_code == 200, response.json()
+    version = response.json()["version"]
+
+    response = _import_cmd(client, version, {
+        "action": "replace_week", "workouts": [{
+            "name": "Новый бег", "sport": "run",
+            "steps": [{"role": "work", "target_type": "distance",
+                       "target_value": 5000, "intent": "easy"}],
+        }],
+    }, cid="imp-replace")
+    assert response.status_code == 200, response.json()
+
+    week = _week(client)
+    names = [w["objective"]["name"] for w in week["workouts"]]
+    assert names == ["Лёгкий бег", "Новый бег"]
+
+
+def test_i75_unknown_import_mode_is_refused(client: TestClient,
+                                             data_root: Path):
+    """Непонятный режим — отказ, и неделя не тронута."""
+    version = _seed(data_root)
+    response = _import_cmd(client, version, {
+        "action": "replace_everything", "workouts": [ONE_WORKOUT],
+    })
+
+    assert response.status_code == 400
+    week = _week(client)
+    assert week["workouts"] == []

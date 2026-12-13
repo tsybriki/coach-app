@@ -2015,6 +2015,7 @@ function screenImport() {
   if (!state.importResult) return `${head}${input}`;
 
   const workouts = state.importResult.workouts || [];
+  const mode = importMode(state.importResult.action);
   const cards = workouts.map((workout, index) => {
     const rows = composeRows(workout.steps || []);
     const total = `${((workout.distance_m || 0) / 1000).toFixed(1).replace('.', ',')} км · ${formatDuration(workout.duration_min)}`;
@@ -2033,11 +2034,35 @@ function screenImport() {
   return `${head}
     ${cards}
     <div class="card">
+      ${mode.note ? `<p class="lead" id="import-mode">${escapeHtml(mode.note)}</p>` : ''}
       <p class="lead">Тренировки станут непривязанными: время и окно
       выберешь сам.</p>
-      <button class="action primary" id="import-add">Добавить в неделю</button>
+      <button class="action primary" id="import-add">${escapeHtml(mode.button)}</button>
       <button class="action secondary" id="import-reset">Изменить JSON</button>
     </div>`;
+}
+
+/* Режим импорта: что файл сделает с открытой неделей.
+ *
+ * Замена недели — не то же, что добавление, и человек должен видеть
+ * это до того, как подтвердит. Для обычного импорта (`add`) ничего
+ * лишнего не показываем: замена — редкий случай, и плашка «ничего не
+ * заменится» только шумит.
+ */
+function importMode(action) {
+  if (action === 'replace_runs') {
+    return {
+      note: 'Беговые тренировки недели будут заменены. Плавание и другие виды спорта останутся.',
+      button: 'Заменить бег и добавить',
+    };
+  }
+  if (action === 'replace_week') {
+    return {
+      note: 'Тренировки недели будут заменены. Выполненные останутся: к ним привязан факт.',
+      button: 'Заменить неделю и добавить',
+    };
+  }
+  return {note: '', button: 'Добавить в неделю'};
 }
 
 function screenCompose() {
