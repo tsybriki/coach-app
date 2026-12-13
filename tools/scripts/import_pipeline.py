@@ -14,8 +14,11 @@ import_pipeline.py — импорт данных из пайплайна `~/coac
   - факт из Garmin: активности за сезон.
 
 Запуск:
-    python3 tools/import_pipeline.py
-    python3 tools/import_pipeline.py --week 3 --root ~/.local/share/coach-app
+    python3 tools/scripts/import_pipeline.py --apply
+    python3 tools/scripts/import_pipeline.py --week 3 --apply
+
+**Без `--apply` — только отчёт.** Живое хранилище не трогается: расчёт
+идёт во временном каталоге, а в конце выводится, что изменилось бы.
 """
 from __future__ import annotations
 
@@ -23,11 +26,12 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from app.adapters.storage.files import FileStorage  # noqa: E402
 from app.domain.entities import (  # noqa: E402
@@ -839,6 +843,9 @@ def main() -> int:
     parser.add_argument("--season-only", action="store_true",
                         help="обновить только сезон (макро-план), не трогая "
                              "неделю и факт")
+    parser.add_argument("--apply", action="store_true",
+                        help="записать в хранилище. Без этого флага — только "
+                             "отчёт: что изменилось бы")
     args = parser.parse_args()
 
     season_plan = load_json(STATE / "season_plan.json")
@@ -851,6 +858,15 @@ def main() -> int:
         os.environ.get("COACH_APP_DATA",
                        Path.home() / ".local" / "share" / "coach-app")
     )
+
+    if not args.apply:
+        # Без --apply — только отчёт. Пишем в отдельный каталог, чтобы
+        # посчитать, что изменилось бы, и не тронуть живое хранилище.
+        target = root
+        root = Path(tempfile.mkdtemp(prefix="coach-app-import-"))
+        print(f"режим отчёта: живое хранилище не тронуто ({target})")
+        print(f"расчёт ведётся во временном каталоге: {root}")
+
     storage = FileStorage(root)
 
     # Только сезон: макро-план и методология. Неделя и факт не трогаются —
@@ -866,6 +882,8 @@ def main() -> int:
               f"{season.horizon_end}, {season.season_week_count} недель")
         print(f"макро-недель:       {len(season.plans[0].macro_weeks)}")
         print(f"версия состояния:   {storage.version()}")
+        if not args.apply:
+            print("\nЭто отчёт: ничего не записано. Чтобы записать — добавь --apply")
         return 0
 
     season_week = args.week or week_of_date(start, today)
@@ -902,6 +920,8 @@ def main() -> int:
     print(f"тренировок в неделе: {len(week.workouts)}")
     print(f"факт:               {len(sessions)} сессий из Garmin")
     print(f"версия состояния:   {storage.version()}")
+    if not args.apply:
+        print("\nЭто отчёт: ничего не записано. Чтобы записать — добавь --apply")
     return 0
 
 

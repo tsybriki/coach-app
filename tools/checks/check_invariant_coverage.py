@@ -3,7 +3,7 @@
 check_invariant_coverage.py — каждый инвариант спецификации покрыт тестом.
 
 Запуск:
-    python3 tools/check_invariant_coverage.py
+    python3 tools/checks/check_invariant_coverage.py
 
 Читает инварианты из `specs/domain/DOMAIN-SPEC.md`, ищет тесты с именами
 `test_i<N>_...` в `tests/` и сверяет. Номера сравниваются как числа, чтобы
@@ -17,7 +17,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 SPEC = ROOT / "specs" / "domain" / "DOMAIN-SPEC.md"
 TESTS = ROOT / "tests"
 

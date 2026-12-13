@@ -24,7 +24,8 @@ from typing import Any
 
 from app.domain.composition import WorkoutIntent
 from app.domain.enums import Sport, StepRole, TargetType
-from app.ports.storage import ComposeContext, ExternalSourceError
+from app.ports.external import DEFAULT_TIMEOUT_S, ExternalSourceError
+from app.ports.storage import ComposeContext
 
 # Модель и адрес — те же, что у Hermes: minimax через Anthropic-совместимый
 # API. Ключ — в окружении сервиса.
@@ -170,7 +171,7 @@ class MiniMaxComposer:
         api_key: str | None = None,
         base_url: str | None = None,
         model: str | None = None,
-        timeout_s: float = 60.0,
+        timeout_s: float = DEFAULT_TIMEOUT_S,
     ) -> None:
         self.api_key = api_key or os.environ.get("MINIMAX_API_KEY", "")
         self.base_url = base_url or os.environ.get(

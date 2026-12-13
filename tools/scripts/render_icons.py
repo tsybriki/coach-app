@@ -37,7 +37,7 @@ from pathlib import Path
 
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 OUT = ROOT / "client" / "icons"
 SOURCE = OUT / "icon-source.png"
 

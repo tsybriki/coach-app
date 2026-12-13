@@ -11,7 +11,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from app.adapters.daniels import load_paces, load_plan  # noqa: E402
 from app.domain.entities import Athlete, LoadModel, Slot  # noqa: E402
@@ -22,7 +22,7 @@ from app.services.week_planner import (  # noqa: E402
     WeekPlanInput,
 )
 
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parent.parent.parent
 REFERENCE = REPO / "reference" / "daniels"
 
 HR_ZONES = {

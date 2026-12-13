@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
+REPO = os.path.dirname(os.path.dirname(HERE))
 SRC = Path(REPO) / "reference" / "daniels" / "training_plan_19_1.txt"
 DST = Path(REPO) / "reference" / "daniels" / "training_plan_19_1.json"
 

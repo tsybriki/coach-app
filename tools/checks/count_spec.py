@@ -2,7 +2,7 @@
 """Пересчёт счётчиков спецификации DOMAIN-SPEC.html и проверка шапки.
 
 Использование:
-    python3 scripts/count_spec.py /home/tsybriki/projects/coach-app/DOMAIN-SPEC.html
+    .venv/bin/python tools/checks/count_spec.py DOMAIN-SPEC.html specs/domain/DOMAIN-SPEC.md
 
 Печатает фактические значения и, если строка в шапке расходится — код 1.
 """
@@ -10,10 +10,23 @@ from __future__ import annotations
 
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 
-def count(src: str) -> dict[str, int]:
+@dataclass(frozen=True)
+class Counters:
+    """Счётчики спецификации, посчитанные по собранному HTML."""
+
+    entities: int
+    invariants: int
+    questions: int
+    confirmed: int
+    confirmed_ids: tuple[str, ...]
+    all_ids: tuple[str, ...]
+
+
+def count(src: str) -> Counters:
     # Вопросы — ТОЛЬКО список раздела «Вопросы». Селектор `li>b` без привязки
     # к разделу ловит ещё и пункты панели подтверждённых инвариантов (там тоже
     # `<li><b>I1</b> — ...`), из-за чего счётчик завышался.
@@ -22,21 +35,21 @@ def count(src: str) -> dict[str, int]:
     if m:
         questions_block = m.group(1)
 
-    return {
+    return Counters(
         # карточки сущностей: <div class="ent"> — по одной на сущность
-        "entities": len(re.findall(r'class="ent"', src)),
+        entities=len(re.findall(r'class="ent"', src)),
         # инварианты: <td class="n">I<N></td> — только в таблице инвариантов
-        "invariants": len(re.findall(r'<td class="n">I\d+</td>', src)),
+        invariants=len(re.findall(r'<td class="n">I\d+</td>', src)),
         # вопросы: пункты списка раздела «Вопросы» (<ol class="probs">)
-        "questions": len(re.findall(r'<li>', questions_block)),
+        questions=len(re.findall(r'<li>', questions_block)),
         # подтверждённые инварианты: строки с классом confirmed
-        "confirmed": len(re.findall(r'<tr class="confirmed"', src)),
+        confirmed=len(re.findall(r'<tr class="confirmed"', src)),
         # номера подтверждённых — для проверки уникальности нумерации
-        "confirmed_ids": re.findall(
-            r'<tr class="confirmed"><td class="n">(I\d+)</td>', src),
+        confirmed_ids=tuple(re.findall(
+            r'<tr class="confirmed"><td class="n">(I\d+)</td>', src)),
         # все номера инвариантов — для проверки сквозной нумерации
-        "all_ids": re.findall(r'<td class="n">(I\d+)</td>', src),
-    }
+        all_ids=tuple(re.findall(r'<td class="n">(I\d+)</td>', src)),
+    )
 
 
 def header(src: str) -> str | None:
@@ -69,10 +82,10 @@ def main() -> int:
     c = count(src)
     hdr = header(src)
 
-    print(f"сущностей: {c['entities']}")
-    print(f"инвариантов: {c['invariants']}")
-    print(f"вопросов: {c['questions']}")
-    print(f"подтверждено: {c['confirmed']}")
+    print(f"сущностей: {c.entities}")
+    print(f"инвариантов: {c.invariants}")
+    print(f"вопросов: {c.questions}")
+    print(f"подтверждено: {c.confirmed}")
     if hdr:
         print(f"шапка: {hdr}")
 
@@ -82,10 +95,10 @@ def main() -> int:
 
     missing = [
         label
-        for label, key in (("сущностей", "entities"),
-                           ("инвариантов", "invariants"),
-                           ("вопросов", "questions"))
-        if not re.search(rf"\b{c[key]}\b", hdr)
+        for label, value in (("сущностей", c.entities),
+                             ("инвариантов", c.invariants),
+                             ("вопросов", c.questions))
+        if not re.search(rf"\b{value}\b", hdr)
     ]
     if missing:
         print(f"шапка не совпадает: не найдены значения для {', '.join(missing)}",
@@ -101,16 +114,16 @@ def main() -> int:
 
     # Число подтверждённых в шапке, если оно есть, должно совпадать
     m = re.search(r"\((\d+)\s+подтверждено\)", hdr)
-    if m and int(m.group(1)) != c["confirmed"]:
+    if m and int(m.group(1)) != c.confirmed:
         print(f"шапка не совпадает: подтверждено {m.group(1)} "
-              f"в шапке, {c['confirmed']} в файле", file=sys.stderr)
+              f"в шапке, {c.confirmed} в файле", file=sys.stderr)
         return 1
 
     # Нумерация инвариантов должна быть сквозной с 1 и без дублей.
     # Проверяем, потому что перенумерация после удаления строк — регулярная
     # операция, и дубль номера проходит молча.
-    ids = c["all_ids"]
-    expected = [f"I{i}" for i in range(1, len(ids) + 1)]
+    ids = c.all_ids
+    expected = tuple(f"I{i}" for i in range(1, len(ids) + 1))
     if ids != expected:
         dupes = {i for i in ids if ids.count(i) > 1}
         print(f"нумерация инвариантов не сквозная: ожидалось {expected[:3]}…"
@@ -119,7 +132,7 @@ def main() -> int:
               file=sys.stderr)
         return 1
 
-    if len(set(c["confirmed_ids"])) != len(c["confirmed_ids"]):
+    if len(set(c.confirmed_ids)) != len(c.confirmed_ids):
         print("подтверждённые инварианты содержат дубли номеров", file=sys.stderr)
         return 1
 
@@ -129,8 +142,8 @@ def main() -> int:
         diffs = []
         for key, label in (("entities", "сущностей"), ("invariants", "инвариантов"),
                            ("confirmed", "подтверждено"), ("questions", "вопросов")):
-            if mc[key] != c[key]:
-                diffs.append(f"{label}: MD {mc[key]} ≠ HTML {c[key]}")
+            if mc[key] != getattr(c, key):
+                diffs.append(f"{label}: MD {mc[key]} ≠ HTML {getattr(c, key)}")
         if diffs:
             print("HTML разошёлся с MD-источником:", file=sys.stderr)
             for d in diffs:

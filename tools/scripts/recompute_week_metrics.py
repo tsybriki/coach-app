@@ -10,8 +10,10 @@ recompute_week_metrics.py — пересчитать метрики закрыт
 недели (`MetricsCollector.week`).
 
 Запуск:
-    python3 tools/recompute_week_metrics.py --from 3 --to 9
-    python3 tools/recompute_week_metrics.py --from 3 --to 9 --dry-run
+    python3 tools/scripts/recompute_week_metrics.py --from 3 --to 9
+    python3 tools/scripts/recompute_week_metrics.py --from 3 --to 9 --apply
+
+**Без `--apply` — только отчёт.** Перезапись саммари — по явному флагу.
 
 Путь к данным — из `COACH_APP_DATA` или `~/.local/share/coach-app`.
 """
@@ -22,7 +24,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from app.api.dependencies import build_container  # noqa: E402
 
@@ -42,8 +44,9 @@ def main() -> int:
                         help="первая неделя (номер сезона)")
     parser.add_argument("--to", dest="last", type=int, required=True,
                         help="последняя неделя (номер сезона)")
-    parser.add_argument("--dry-run", action="store_true",
-                        help="только показать, что изменится")
+    parser.add_argument("--apply", action="store_true",
+                        help="перезаписать саммари. Без этого флага — только "
+                             "показать, что изменится")
     args = parser.parse_args()
 
     container = build_container()
@@ -70,14 +73,15 @@ def main() -> int:
         print(f"W{season_week}: TSS {_fmt(old_tss)} → {_fmt(new_tss)} ({sign})"
               f" · тренировок {fresh.get('workouts_counted')}")
 
-        if args.dry_run:
+        if not args.apply:
             continue
         week.summary.metrics = fresh
         week.summary.updated_at = now
         container.season_repo.put_week(week, container.storage.version())
 
-    if args.dry_run:
+    if not args.apply:
         print("\nсухой запуск: данные не менялись")
+        print("Чтобы перезаписать — добавь --apply")
     else:
         print("\nперезаписано")
     return 0

@@ -20,7 +20,7 @@ check_docs_vs_code.py — документы не врут о коде.
      спецификации.
 
 Запуск:
-    .venv/bin/python tools/check_docs_vs_code.py
+    .venv/bin/python tools/checks/check_docs_vs_code.py
 
 Код выхода: 0 — расхождений нет, 1 — есть.
 """
@@ -30,7 +30,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 
 DOMAIN_MD = ROOT / "specs" / "domain" / "DOMAIN-SPEC.md"
 HERMES_MD = ROOT / ".hermes.md"
@@ -41,6 +41,15 @@ CLIENT_MD = ROOT / "specs" / "design" / "05-клиент.md"
 ENUMS_PY = ROOT / "app" / "domain" / "enums.py"
 ROUTES_PY = ROOT / "app" / "api" / "routes.py"
 CLIENT_JS = ROOT / "client" / "app.js"
+
+# Документы, где названы счётчики домена. Проверяются все: любое число
+# должно совпадать со спецификацией.
+COUNTER_DOCS = (
+    HERMES_MD,
+    README_MD,
+    ROOT / "specs" / "design" / "00-index.md",
+    ROOT / "specs" / "design" / "07-реализация.md",
+)
 
 
 def domain_facts() -> tuple[int, int, int]:
@@ -79,8 +88,8 @@ def bff_routes() -> set[str]:
     if not ROUTES_PY.exists():
         return set()
     text = ROUTES_PY.read_text(encoding="utf-8")
-    prefix = re.search(r'APIRouter\(prefix="([^"]+)"\)', text)
-    prefix = prefix.group(1) if prefix else ""
+    prefix_match = re.search(r'APIRouter\(prefix="([^"]+)"\)', text)
+    prefix = prefix_match.group(1) if prefix_match else ""
     routes: set[str] = set()
     for method, path in re.findall(
         r'@router\.(get|post)\("([^"]+)"\)', text
@@ -111,33 +120,38 @@ def _normalize_path(path: str) -> str:
 
 
 def check_counters(problems: list[str]) -> None:
-    """Счётчики домена в `.hermes.md` и `README.md`."""
+    """Счётчики домена во всех документах, где они названы.
+
+    Раньше чекер смотрел только `.hermes.md` и `README.md` и брал первое
+    совпадение по шаблону. Из-за этого «61 инвариант» в `00-index.md` и
+    `07-реализация.md` проходили молча.
+
+    Теперь проверяются все документы и **все** числа в них: любое
+    «N сущностей», «N инвариантов», «N вопросов» должно совпадать со
+    спецификацией.
+    """
     entities, invariants, questions = domain_facts()
     if not entities:
         problems.append("в DOMAIN-SPEC.md не разобрана строка счётчиков")
         return
 
-    for path in (HERMES_MD, README_MD):
+    for path in COUNTER_DOCS:
         if not path.exists():
             continue
         text = path.read_text(encoding="utf-8")
         # «21 сущность» / «21 сущностей» / «18 сущностей»
-        ent = re.search(r"(\d+)\s+сущност", text)
-        if ent and int(ent.group(1)) != entities:
-            problems.append(
-                f"{path.name}: сущностей {ent.group(1)}, а в спецификации {entities}"
-            )
-        inv = re.search(r"(\d+)\s+инвариант", text)
-        if inv and int(inv.group(1)) != invariants:
-            problems.append(
-                f"{path.name}: инвариантов {inv.group(1)}, а в спецификации {invariants}"
-            )
-        # «5 вопросов» / «6 вопросов»
-        que = re.search(r"(\d+)\s+вопросов", text)
-        if que and int(que.group(1)) != questions:
-            problems.append(
-                f"{path.name}: вопросов {que.group(1)}, а в спецификации {questions}"
-            )
+        for value, expected, word in (
+            (r"(\d+)\s+сущност", entities, "сущностей"),
+            (r"(\d+)\s+инвариант", invariants, "инвариантов"),
+            (r"(\d+)\s+вопросов", questions, "вопросов"),
+        ):
+            for match in re.finditer(value, text):
+                claimed = int(match.group(1))
+                if claimed != expected:
+                    problems.append(
+                        f"{path.name}: {word} {claimed}, "
+                        f"а в спецификации {expected}"
+                    )
 
 
 def check_commands(problems: list[str]) -> None:

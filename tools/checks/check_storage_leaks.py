@@ -12,8 +12,8 @@ check_storage_leaks.py — проверка: физическое хранили
      кроме явно помеченных мест (import/backup/развилка про формат).
 
 Запуск:
-    python3 tools/check_storage_leaks.py
-    python3 tools/check_storage_leaks.py --repo ~/projects/coach-app
+    python3 tools/checks/check_storage_leaks.py
+    python3 tools/checks/check_storage_leaks.py --repo ~/projects/coach-app
 
 Код выхода: 0 — чисто, 1 — есть утечки.
 """
@@ -25,6 +25,7 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
 
 # --- маркеры физического хранилища ---
 # Точечные: знание о том, КАК и ГДЕ хранится.
@@ -205,7 +206,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", default=os.path.expanduser("~/projects/coach-app"),
                     help="репозиторий приложения (код)")
-    ap.add_argument("--design", default=os.path.join(os.path.dirname(HERE), "specs", "design"),
+    ap.add_argument("--design", default=os.path.join(ROOT, "specs", "design"),
                     help="папка с дизайн-документами")
     args = ap.parse_args()
 
@@ -213,11 +214,11 @@ def main() -> int:
     code_leaks = scan_code(args.repo) if os.path.isdir(os.path.join(args.repo, "app")) else []
 
     print(f"дизайн: {len(doc_leaks)} утечек")
-    for l in doc_leaks:
-        print("  " + l)
+    for leak in doc_leaks:
+        print("  " + leak)
     print(f"код:    {len(code_leaks)} утечек")
-    for l in code_leaks:
-        print("  " + l)
+    for leak in code_leaks:
+        print("  " + leak)
 
     if doc_leaks or code_leaks:
         print("\nПРОВАЛ: физическое хранилище знает не только адаптер")

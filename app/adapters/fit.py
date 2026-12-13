@@ -15,13 +15,12 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 from pathlib import Path
 from typing import Any
 
 from app.domain.entities import Split, WorkoutDetail
 from app.domain.enums import FactSource
-from app.ports.storage import ExternalSourceError
+from app.ports.external import FIT_TIMEOUT_S, ExternalCall, ExternalSourceError
 
 GARMIN_TOOLS = Path(
     os.environ.get("GARMIN_TOOLS_PATH", str(Path.home() / "projects" / "garmin_tools"))
@@ -44,9 +43,23 @@ DEFAULT_ZONES: dict[str, tuple[int, int]] = {
 # Разрыв в секундах, после которого считаем паузу (не движение).
 PAUSE_GAP_S = 3.0
 
-# Шаг ряда для графика: раз в N секунд. Минута — достаточно для чтения
+# Шаг ряда для графика: раз в N секунд — минута, достаточно для чтения
 # графика и не раздувает ответ.
 SERIES_STEP_S = 15
+
+
+class _FitCall(ExternalCall):
+    """Разбор FIT-файла: внешний вызов со своим таймаутом.
+
+    Таймаут у FitCall больше общего: файл большой, разбор идёт через
+    подпроцесс Python.
+    """
+
+    source = "garmin"
+    timeout_s = FIT_TIMEOUT_S
+
+
+_FIT_CALL = _FitCall()
 
 
 def parse_fit(
@@ -65,16 +78,13 @@ def parse_fit(
     if not VENV_PYTHON.exists() or not INSPECT.exists():
         raise ExternalSourceError("garmin", f"не найден garmin_tools: {GARMIN_TOOLS}")
 
-    result = subprocess.run(
+    output = _FIT_CALL.run(
         [str(VENV_PYTHON), str(INSPECT), "json", "--include-streams",
          "--hr-max", str(hr_max), str(path)],
-        capture_output=True, text=True, timeout=300, cwd=str(GARMIN_TOOLS),
+        cwd=GARMIN_TOOLS,
     )
-    if result.returncode != 0:
-        raise ExternalSourceError(
-            "garmin", f"разбор FIT не удался: {result.stderr[-200:]}")
     try:
-        payload = json.loads(result.stdout)
+        payload = json.loads(output)
     except json.JSONDecodeError as error:
         raise ExternalSourceError("garmin", f"FIT не разобран: {error}") from error
 
@@ -252,4 +262,26 @@ def _int(value: Any) -> int | None:
         return None
 
 
-__all__ = ["parse_fit", "build_detail", "DEFAULT_ZONES", "SERIES_STEP_S"]
+class FitParser:
+    """Разбор FIT-файла через контракт `FitParserPort`.
+
+    Сервис получает этот объект снаружи и не знает, чем разбор сделан.
+    """
+
+    def parse(
+        self,
+        fit_path: Path,
+        hr_max: int,
+        zones: dict[str, tuple[int, int]] | None,
+    ) -> WorkoutDetail:
+        """FIT-файл → детали тренировки."""
+        return parse_fit(fit_path, hr_max=hr_max, zones=zones)
+
+
+__all__ = [
+    "FitParser",
+    "parse_fit",
+    "build_detail",
+    "DEFAULT_ZONES",
+    "SERIES_STEP_S",
+]

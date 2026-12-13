@@ -396,6 +396,93 @@ def test_slot_equipment_validation(storage: FileStorage):
         season.validate()
 
 
+# ------------------------------------------------------------------ DetailRepo
+
+
+def test_detail_roundtrip(storage: FileStorage):
+    """Разбор тренировки сохраняется и читается."""
+    from app.domain.entities import Split, WorkoutDetail
+
+    detail = WorkoutDetail(
+        actual_id="a1",
+        duration_s=3600.0,
+        distance_m=10000.0,
+        avg_hr=150,
+        max_hr=178,
+        hr_zone_minutes={"Z2": 20.0, "Z3": 5.0},
+        splits=[Split(index=1, duration_s=600.0, distance_m=2000.0,
+                      avg_hr=148, max_hr=160, avg_speed_mps=3.3)],
+    )
+    storage.put_detail(detail)
+
+    loaded = storage.get_detail("a1")
+    assert loaded is not None
+    assert loaded.actual_id == "a1"
+    assert loaded.distance_m == 10000.0
+    assert loaded.max_hr == 178
+    assert loaded.hr_zone_minutes == {"Z2": 20.0, "Z3": 5.0}
+    assert len(loaded.splits) == 1
+    assert loaded.splits[0].distance_m == 2000.0
+
+
+def test_missing_detail_returns_none(storage: FileStorage):
+    """Нет разбора → None, а не исключение."""
+    assert storage.get_detail("нет") is None
+
+
+def test_detail_saved_again_replaces_previous(storage: FileStorage):
+    """Повторный разбор заменяет прежний, а не добавляет второй."""
+    from app.domain.entities import WorkoutDetail
+
+    storage.put_detail(WorkoutDetail(actual_id="a1", distance_m=10000.0))
+    storage.put_detail(WorkoutDetail(actual_id="a1", distance_m=12000.0))
+
+    loaded = storage.get_detail("a1")
+    assert loaded is not None
+    assert loaded.distance_m == 12000.0
+
+
+# ------------------------------------------------------------------ MethodologyRepo
+
+
+def test_methodology_missing_gives_empty_rule(storage: FileStorage):
+    """Нет правила нагрузки → пустое правило, не ошибка."""
+    model = storage.load_methodology_model()
+    assert model.formula == ""
+    assert model.intensity_factor == {}
+
+
+def test_methodology_model_roundtrip(storage: FileStorage):
+    """Правило нагрузки сохраняется и читается."""
+    from app.domain.entities import LoadModel
+
+    model = LoadModel(
+        intensity_factor={"T1": 1.05, "T2": 1.0, "T3": 0.95},
+        adaptation_rate={"T1": 1.02},
+        formula="tss = d × IF",
+        budget={"weekly_tss": 500.0},
+    )
+    storage.save_load_model(model)
+
+    loaded = storage.load_methodology_model()
+    assert loaded.formula == "tss = d × IF"
+    assert loaded.intensity_factor == {"T1": 1.05, "T2": 1.0, "T3": 0.95}
+    assert loaded.budget == {"weekly_tss": 500.0}
+
+
+def test_methodology_templates_roundtrip(storage: FileStorage):
+    """Шаблоны тренировок сохраняются и читаются."""
+    templates = {"t1": {"name": "Интервальная", "steps": [{"role": "work"}]}}
+    storage.save_workout_templates(templates)
+
+    assert storage.load_workout_templates() == templates
+
+
+def test_methodology_templates_missing_gives_empty(storage: FileStorage):
+    """Нет шаблонов → пусто, не ошибка."""
+    assert storage.load_workout_templates() == {}
+
+
 def test_link_sets_and_clears_backlink(storage: FileStorage) -> None:
     """Связь ставится и снимается через link — единственный способ."""
     storage.save(make_season(), expected_version=0)

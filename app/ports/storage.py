@@ -23,6 +23,7 @@ from app.domain.entities import (
 )
 from app.domain.enums import Sport
 from app.domain.methodology import DanielsPaces, MethodPlan
+from app.ports.external import ExternalSourceError, FitParserPort
 
 
 class FormatContract(Protocol):
@@ -302,15 +303,6 @@ class IdGen(Protocol):
         ...
 
 
-class ExternalSourceError(Exception):
-    """Внешний источник недоступен. Не ошибка домена."""
-
-    def __init__(self, source: str, message: str) -> None:
-        super().__init__(f"{source}: {message}")
-        self.source = source
-        self.message = message
-
-
 class VersionConflictError(Exception):
     """Состояние изменилось: команда отклонена, версия не совпала."""
 
@@ -341,6 +333,7 @@ __all__ = [
     "DuplicateExternalIdError",
     "ExternalSourceError",
     "FactRepo",
+    "FitParserPort",
     "IdGen",
     "LoadModelProtocol",
     "MethodologyRepo",

@@ -19,11 +19,11 @@ import html
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from app.adapters.daniels import load_plan  # noqa: E402
 
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parent.parent.parent
 REFERENCE = REPO / "reference" / "daniels"
 
 PHASE_NAMES = {1: "I", 2: "II", 3: "III", 4: "IV"}

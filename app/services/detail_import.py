@@ -14,6 +14,7 @@ Garmin» и получает не только факт, но и разбор: �
 from __future__ import annotations
 
 from app.domain.entities import ActualSession
+from app.ports.external import FitParserPort
 from app.ports.storage import AthleteRepo, DetailRepo, FactRepo, FitPort
 
 
@@ -23,11 +24,13 @@ class DetailImporter:
     def __init__(
         self,
         fit_port: FitPort,
+        fit_parser: FitParserPort,
         detail_repo: DetailRepo,
         fact_repo: FactRepo,
         athlete_repo: AthleteRepo,
     ) -> None:
         self._fit_port = fit_port
+        self._fit_parser = fit_parser
         self._detail_repo = detail_repo
         self._fact_repo = fact_repo
         self._athlete_repo = athlete_repo
@@ -36,10 +39,8 @@ class DetailImporter:
         """Разобрать FIT по факту. True — разбор есть.
 
         False — разбора нет (файла нет, не разобрался). Это не ошибка:
-        тренировка остаётся в факте, просто без метрик.
+        тренировка остаётся без метрик.
         """
-        from app.adapters.fit import parse_fit
-
         existing = self._detail_repo.detail(actual_id)
         if existing is not None:
             return True
@@ -54,10 +55,10 @@ class DetailImporter:
 
         athlete = self._athlete_repo.get()
         try:
-            detail = parse_fit(
+            detail = self._fit_parser.parse(
                 fit_path,
-                hr_max=athlete.hr_max or 182,
-                zones=athlete.hr_zones or None,
+                athlete.hr_max or 182,
+                athlete.hr_zones or None,
             )
         except Exception:  # noqa: BLE001 — разбор не должен сорвать выкачку
             return False

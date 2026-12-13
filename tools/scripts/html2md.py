@@ -73,7 +73,7 @@ def main() -> int:
     A("")
     A(f"Coach App · {version} · {n_ent} сущностей · {n_inv} инвариантов ({n_ok} подтверждено) · {n_q} вопросов")
     A("")
-    A("> **Источник правды:** этот MD-файл. HTML — производная: `python3 tools/render_spec.py`.")
+    A("> **Источник правды:** этот MD-файл. HTML — производная: `python3 tools/build/render_spec.py`.")
     A("> Правки вносятся здесь, HTML пересобирается.")
     A("")
 
