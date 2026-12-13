@@ -332,6 +332,28 @@ def test_i73_swim_placeholder_imports():
     assert parsed[0].intents[0].target_type.value == "time"
 
 
+def test_i73_swim_step_gets_no_running_pace():
+    """Плавательный шаг не получает беговый темп.
+
+    Темпы зон — беговые. 45 минут в бассейне по беговому темпу — это
+    8 километров бега, которых не было.
+    """
+    parsed = parse_import({
+        "schema_version": "2",
+        "name": "Бассейн",
+        "sport": "swim",
+        "steps": [
+            {"role": "work", "target_type": "time", "target_value": 45},
+        ],
+    })
+
+    composition = build_steps(parsed.intents, _athlete(), PACE)
+    step = composition.steps[0].step
+
+    assert "pace_min_per_km" not in (step.focus_value or {})
+    assert step.duration_min == 45.0
+
+
 def test_i73_swim_does_not_count_into_run_distance():
     """Плавание не идёт в беговой километраж недели.
 
