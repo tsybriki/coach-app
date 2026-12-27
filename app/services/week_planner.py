@@ -134,10 +134,6 @@ class WeekPlanInput:
     reserved_runs: int = 0
     # Окна, занятые контрольной точкой: их нельзя отдавать под бег.
     reserved_slots: tuple[str, ...] = ()
-    # Контрольная точка сама является качественной работой недели: в её
-    # неделю программа Дэниэлса отступает, иначе неделя называет два
-    # разных темпа — темп теста и темп программы.
-    control_point_owns_quality: bool = False
 
 
 @dataclass
@@ -633,9 +629,11 @@ class WeekPlanner:
         Качественная работа идёт **первой**: её объём известен, и остаток
         недели считается от того, что осталось.
 
-        В неделю контрольной точки качественная работа — это тест:
-        программа Дэниэлса на этой неделе отступает, иначе неделя называет
-        два разных темпа.
+        Контрольная точка **не отменяет** программу Дэниэлса: тест — это
+        ещё одна тренировка недели, а не замена качественной работы. Иначе
+        неделя контрольной точки остаётся без нормальной работы, весь
+        объём уходит в одинаковые лёгкие пробежки, а пределы зон программы
+        не применяются ни к чему.
         """
         recipes = self._scaled_recipes(data)
         pace_by_zone = self._paces.pace_by_zone(self._athlete.vdot)
@@ -648,38 +646,37 @@ class WeekPlanner:
         #    объём урезан по ограничениям недели.
         quality_sessions: list[_PlannedSession] = []
         quality_km = 0.0
-        if not data.control_point_owns_quality:
-            for recipe in recipes:
-                if recipe.kind == "RACE":
-                    # Гонка — событие недели, а не тренировка: её дистанция
-                    # и время зависят от конкретной гонки, а правила их не
-                    # задают. В план недели она не входит: план — это
-                    # тренировки, а гонка живёт в сезоне.
-                    continue
-                if not recipe.is_quality:
-                    continue
-                # Длительность — по фактическим шагам, а не по рецепту: шаги
-                # округлены, и разница иначе уходит в лёгкую часть недели.
-                steps = self._recipe_steps(recipe, pace_by_zone)
-                duration = sum(step.duration_min for step in steps)
-                if duration <= 0:
-                    continue
-                # Запрос — в целых минутах (длительность запроса — целое
-                # число). Округляем здесь, чтобы остаток недели считался
-                # от того же числа: иначе сумма целей разойдётся с объёмом
-                # недели.
-                request_minutes = int(round(duration))
-                quality_km += steps_distance_km(steps)
-                quality_sessions.append(_PlannedSession(
-                    target=WeeklyTarget(
-                        sport=Sport.RUN,
-                        duration_min=request_minutes,
-                        focus=recipe.label,
-                        kind=recipe.kind.lower(),
-                        quality={"recipe": recipe.label},
-                    ),
-                    recipe=recipe,
-                ))
+        for recipe in recipes:
+            if recipe.kind == "RACE":
+                # Гонка — событие недели, а не тренировка: её дистанция
+                # и время зависят от конкретной гонки, а правила их не
+                # задают. В план недели она не входит: план — это
+                # тренировки, а гонка живёт в сезоне.
+                continue
+            if not recipe.is_quality:
+                continue
+            # Длительность — по фактическим шагам, а не по рецепту: шаги
+            # округлены, и разница иначе уходит в лёгкую часть недели.
+            steps = self._recipe_steps(recipe, pace_by_zone)
+            duration = sum(step.duration_min for step in steps)
+            if duration <= 0:
+                continue
+            # Запрос — в целых минутах (длительность запроса — целое
+            # число). Округляем здесь, чтобы остаток недели считался
+            # от того же числа: иначе сумма целей разойдётся с объёмом
+            # недели.
+            request_minutes = int(round(duration))
+            quality_km += steps_distance_km(steps)
+            quality_sessions.append(_PlannedSession(
+                target=WeeklyTarget(
+                    sport=Sport.RUN,
+                    duration_min=request_minutes,
+                    focus=recipe.label,
+                    kind=recipe.kind.lower(),
+                    quality={"recipe": recipe.label},
+                ),
+                recipe=recipe,
+            ))
         sessions.extend(quality_sessions)
 
         # ── 2. Длинный бег: 25 % недельного километража или 1,5 ч.

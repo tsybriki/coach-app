@@ -339,11 +339,15 @@ def templates() -> dict:
     return data.get("templates", {})
 
 
-def test_control_point_replaces_program_quality(season, planner, templates):
-    """В неделю контрольной точки тест и есть качественная работа.
+def test_control_point_does_not_replace_program_quality(season, planner, templates):
+    """В неделю контрольной точки программа Дэниэлса НЕ отступает.
 
-    Программа Дэниэлса на этой неделе качественной работы не даёт:
-    неделя с тестом — это проверка формы, а не обычная неделя.
+    Дефект: флаг `control_point_owns_quality` отбрасывал все качественные
+    рецепты программы, и неделя контрольной точки оставалась без
+    качественной работы — весь объём уходил в одинаковые лёгкие пробежки,
+    а пределы зон программы не применялись ни к чему.
+
+    Тест — это **ещё одна** тренировка недели, а не замена работы.
     """
     macro = season.plans[0].macro_week(8)
     assert macro is not None
@@ -355,7 +359,11 @@ def test_control_point_replaces_program_quality(season, planner, templates):
     }
     week = plan_from_macro(season, 8, planner, templates)
     kinds = sorted(w.kind for w in _quality(week))
-    assert kinds == ["quality"], (
-        f"качественные тренировки недели с тестом: {kinds}, "
-        f"а тест один"
+    assert "quality" in kinds, (
+        f"контрольная точка пропала из недели: {kinds}"
+    )
+    program_kinds = [k for k in kinds if k in ("r", "t", "i")]
+    assert program_kinds, (
+        f"программа Дэниэлса отступила в неделю контрольной точки: "
+        f"качественные тренировки недели — {kinds}"
     )

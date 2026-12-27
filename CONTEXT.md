@@ -66,8 +66,8 @@ Coach App — приложение-тренер: операционный кон
 - `goal_feasibility.py` — 183 строк
 - `import_replace.py` — 84 строк
 - `week_lifecycle.py` — 605 строк
-- `week_planner.py` — 1431 строк
-- `week_proposal.py` — 810 строк
+- `week_planner.py` — 1428 строк
+- `week_proposal.py` — 805 строк
 - `workout_import_service.py` — 233 строк
 
 ### `app/adapters/` — Реализации контрактов. Здесь живёт знание о форматах: файлы, сеть, ответы Garmin.

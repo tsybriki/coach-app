@@ -281,10 +281,6 @@ def plan_from_macro(season: Season,
         reserved_km=cp_workout_km,
         reserved_runs=1 if cp_workout is not None else 0,
         reserved_slots=(cp_slot.id,) if cp_slot is not None else (),
-        # Тест сам является качественной работой недели: программа
-        # Дэниэлса на этой неделе отступает, иначе неделя называет два
-        # разных темпа — темп теста и темп программы.
-        control_point_owns_quality=cp_workout is not None,
     ))
 
     # Вел, плавание и ОФП — в окна, оставшиеся от пробежек.
@@ -753,7 +749,6 @@ def propose_week(season: Season,
         reserved_km=_workout_km(cp_workout) if cp_workout else 0.0,
         reserved_runs=1 if cp_workout is not None else 0,
         reserved_slots=(cp_slot.id,) if cp_slot is not None else (),
-        control_point_owns_quality=cp_workout is not None,
     ))
 
     # Вел, плавание и ОФП — в окна, оставшиеся от пробежек.
