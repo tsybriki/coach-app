@@ -1356,6 +1356,32 @@ WantedBy=default.target</code></pre>
 <section id="s5">
 <div class="h2">Клиент<span class="fn">05-клиент.md</span></div>
 <p>Уровень: физический. Отвечает на вопрос «что видит пользователь и как работает без сети».</p>
+<h2>Целевое устройство: Android + Chrome</h2>
+<p><b>Основное целевое устройство — телефон на Android с Chrome</b> (Кирилл,</p>
+<p>27.12.2026). iOS/Safari — не целевая платформа: правила, написанные под</p>
+<p>него, в приложении не проверяются.</p>
+<p>Отсюда — как проверять:</p>
+<ul>
+<li>Проверка в браузере идёт в <b>Chromium</b> (движок Chrome), с эмуляцией</li>
+</ul>
+<p>android-устройства: <code>Emulation.setDeviceMetricsOverride</code> с шириной</p>
+<p>390 px. Отдельного прогона под WebKit не нужно.</p>
+<ul>
+<li>Специфику <b>Safari/iOS</b> (ES-модули с <code>file://</code>, <code>pagehide</code>, <code>getUserMedia</code></li>
+</ul>
+<p>в кадре, <code>visibilitychange</code>) в приложении не воспроизводят: это дефекты</p>
+<p>чужой платформы, и «чинить» их здесь — трата времени.</p>
+<ul>
+<li>Chromium и WebKit расходятся по <code>requestAnimationFrame</code> в <b>фоновой</b></li>
+</ul>
+<p>вкладке: rAF не срабатывает. Проверка в headless-браузере обязана</p>
+<p>включать вкладку (<code>Page.bringToFront</code>) — иначе отложенные прокрутки</p>
+<p>и перерисовки выглядят сломанными, хотя на телефоне работают.</p>
+<ul>
+<li><code>overscroll-behavior</code>, <code>safe-area-inset</code>, PWA-установка, maskable-иконки</li>
+</ul>
+<p>— проверяются в Chrome на Android: это его требования (четыре условия</p>
+<p>установки — в <code>specs/design/04-хостинг.md</code>).</p>
 <h2>Форма</h2>
 <p>PWA: одна страница, статические файлы, service worker, манифест. Без сборщика в MVP —</p>
 <p>чтобы приложение собиралось и дебажилось без node-тулчейна.</p>
