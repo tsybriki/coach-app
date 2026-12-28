@@ -68,6 +68,7 @@ const state = {
   outbox: [],
   openWorkoutId: null,
   pickUnplaced: null,     // id висяка, для которого выбираем окно
+  weekOpened: false,     // неделя открыта (различать открытие и перерисовку)
   message: null,
   messageKind: 'info',   // 'info' — гаснет само, 'error' — ждёт действия
   messageTimer: null,
@@ -238,6 +239,16 @@ function screenSubtitle() {
 
 /* Основной экран — по выбранному разделу. */
 function renderScreen() {
+  /* Позиция списка тренировок запоминается **до** подмены разметки.
+   *
+   * Экран недели рисуется десятком путей, и почти все зовут
+   * `renderScreen()` напрямую, минуя `render()`. Запоминать позицию
+   * в `render()` — значит запомнить её только на части путей: на
+   * остальных человек, прокрутивший список вниз, после действия
+   * (открытие списка окон, отметка выполненной) оказывался наверху.
+   * Поэтому позиция снимается здесь, где разметка меняется всегда. */
+  const wasWeek = state.screen === 'week';
+  const prevTop = wasWeek ? weekListScrollTop() : 0;
   const body = state.screen === 'week' ? screenWeek()
     : state.screen === 'season' ? screenSeason()
     : state.screen === 'fact' ? screenFact()
@@ -261,9 +272,24 @@ function renderScreen() {
    *
    * Прокрутка — **после кадра**: на момент рендера стили ещё не
    * применены, блок тренировок не имеет высоты, и смещение выходит
-   * неверным. */
+   * неверным.
+   *
+   * Но прокручивать надо **не всегда**: перерисовка недели (открытие
+   * списка окон под тренировкой, отметка выполненной) не должна
+   * выбрасывать человека наверх — он пришёл к тренировке внизу списка.
+   * Поэтому прокрутка к сегодняшнему дню идёт только при **открытии**
+   * недели, а при перерисовке возвращается та позиция, на которой
+   * человек был. */
   if (state.screen === 'week') {
-    afterPaint(scrollToToday);
+    if (state.weekOpened) {
+      /* Перерисовка: список возвращается туда, где человек остановился. */
+      afterPaint(() => restoreWeekListScroll(prevTop));
+    } else {
+      state.weekOpened = true;
+      afterPaint(scrollToToday);
+    }
+  } else {
+    state.weekOpened = false;
   }
 }
 
@@ -656,7 +682,18 @@ function screenWeek() {
 
   const slots = sortedWorkouts(placed).map((w) => {
     const actual = state.actual.find((a) => a.id === w.actual_id);
-    return slotCard(w, actual, isToday(w));
+    /* Список окон открывается **под карточкой тренировки**, а не
+     * только под строкой висяка. Привязать можно и тренировку с днём,
+     * но без окна (импорт ставит день, а время выбирает человек) —
+     * и её скрепка стоит на карточке в списке дня. Если список окон
+     * рисовался только под висяком, то по такой скрепке он не
+     * открывался вовсе: человек ждал его под карточкой и не получал
+     * ничего. */
+    const requestId = w.request_id || w.id;
+    const picker = state.pickUnplaced === requestId
+      ? slotPicker(requestId, state.slots || [], w.sport)
+      : '';
+    return slotCard(w, actual, isToday(w)) + picker;
   }).join('');
 
   /* Счётчик — по всем тренировкам недели: «9 тренировок», из них
@@ -2827,6 +2864,59 @@ function afterPaint(action) {
   }
 }
 
+/* Прокрутка списка тренировок: где человек остановился.
+ *
+ * Список прокручивается сам, и перерисовка недели (например, открытие
+ * списка окон под висяком) не должна выбрасывать человека наверх: он
+ * пришёл к тренировке внизу списка и хочет видеть именно её.
+ *
+ * Поэтому позиция запоминается **до** перерисовки и возвращается после
+ * неё. Прокрутка к сегодняшнему дню — другое дело: она нужна при
+ * открытии недели, а не при любой перерисовке.
+ */
+function weekListScrollTop() {
+  const list = document.querySelector('.week-trainings');
+  return list ? list.scrollTop : 0;
+}
+
+/* Вернуть прокрутку списка на место. */
+function restoreWeekListScroll(top) {
+  const list = document.querySelector('.week-trainings');
+  if (!list || !top) return;
+  if (typeof list.scrollTo === 'function') {
+    list.scrollTo({top, behavior: 'auto'});
+  } else {
+    list.scrollTop = top;
+  }
+}
+
+/* Показать список окон: прокрутить к нему, если он не влез в экран.
+ *
+ * Список окон открывается под строкой висяка, и он может быть длинным
+ * (неделя — семь окон). Если он не помещается, человек должен увидеть
+ * его верх, а не искать глазами под сгибом.
+ *
+ * Прокручивается **список тренировок** (у него своя прокрутка), а не
+ * страница: саммари не должно уезжать.
+ */
+function scrollPickerIntoView() {
+  const pickerEl = document.querySelector('.slot-picker');
+  const list = document.querySelector('.week-trainings');
+  if (!pickerEl || !list) return;
+  /* Смещение — по прямоугольникам: `offsetTop` у карточки внутри
+   * прокручиваемого списка считается от её `offsetParent`, а не от
+   * списка, и всегда равен нулю. */
+  const top = pickerEl.getBoundingClientRect().top
+    - list.getBoundingClientRect().top
+    + list.scrollTop
+    - 8;
+  if (typeof list.scrollTo === 'function') {
+    list.scrollTo({top: Math.max(0, top), behavior: 'auto'});
+  } else {
+    list.scrollTop = Math.max(0, top);
+  }
+}
+
 /* Прокрутка списка тренировок к сегодняшнему дню.
  *
  * Неделя начинается в воскресенье, и без прокрутки человек смотрел бы
@@ -3340,6 +3430,11 @@ document.addEventListener('click', async (event) => {
       showWorkout(state.openWorkoutId);
     } else {
       render();
+      /* Список окон должен быть **виден**, а не где-то под сгибом:
+       * человек нажал скрепку на тренировке внизу списка — и ждёт
+       * список окон тут же. Прокрутка — к самому списку окон, если он
+       * не помещается в экран. */
+      afterPaint(scrollPickerIntoView);
     }
     return;
   }
